@@ -5,6 +5,7 @@ import 'core/app_colors.dart';
 import 'core/app_routes.dart';
 import 'modules/dashboard/home_screen.dart';
 import 'modules/sos/sos_screen.dart';
+import 'modules/reports/my_reports.dart';
 
 void main() {
   runApp(const SecureUApp());
@@ -33,12 +34,7 @@ class SecureUApp extends StatelessWidget {
       routes: {
         AppRoutes.dashboard: (context) => const HomeScreen(),
 
-        AppRoutes.myReports: (context) =>
-            const PlaceholderScreen(
-              title: 'My Reports',
-              description: 'View and track your submitted reports.',
-              icon: Icons.description_outlined,
-            ),
+AppRoutes.myReports: (context) => const MyReportsScreen(),
 
         AppRoutes.reportDetails: (context) =>
             const PlaceholderScreen(
