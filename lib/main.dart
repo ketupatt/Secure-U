@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'core/app_colors.dart';
 import 'core/app_routes.dart';
 import 'modules/dashboard/home_screen.dart';
+import 'modules/sos/sos_screen.dart';
 
 void main() {
   runApp(const SecureUApp());
@@ -46,12 +47,8 @@ class SecureUApp extends StatelessWidget {
               icon: Icons.article_outlined,
             ),
 
-        AppRoutes.sos: (context) =>
-            const PlaceholderScreen(
-              title: 'Emergency SOS',
-              description: 'Your emergency module will be implemented here.',
-              icon: Icons.sos,
-            ),
+        AppRoutes.sos: (context) => const SosScreen(),
+
 
         AppRoutes.notifications: (context) =>
             const PlaceholderScreen(

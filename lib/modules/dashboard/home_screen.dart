@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'dart:async';
+import '../../modules/sos/sos_screen.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/app_routes.dart';
@@ -22,6 +24,14 @@ class HomeScreen extends StatelessWidget {
     3.25307,
     101.73636,
   );
+
+  void _showSosDialog(BuildContext context) {
+  showDialog(
+    context: context,
+    barrierDismissible: false,
+    builder: (context) => const SosScreen(),
+  );
+}
 
   @override
   Widget build(BuildContext context) {
@@ -700,52 +710,14 @@ onTap: () {
             ),
           ),
 
-          Positioned(
-            top: -12,
-            child: GestureDetector(
-              onTap: () => Navigator.pushNamed(
-                context,
-                AppRoutes.sos,
-              ),
-              child: Container(
-                height: 59,
-                width: 59,
-                decoration: BoxDecoration(
-                  color: AppColors.sosRed,
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: Colors.white,
-                    width: 3,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.sosRed.withValues(alpha: 0.25),
-                      blurRadius: 9,
-                      offset: const Offset(0, 3),
-                    ),
-                  ],
-                ),
-                child: const Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.sos,
-                      color: Colors.white,
-                      size: 26,
-                    ),
-                    Text(
-                      'SOS',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 9,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+Positioned(
+  top: -12,
+  child: HoldToSosButton(
+    onActivated: () {
+      _showSosDialog(context);
+    },
+  ),
+),
         ],
       ),
     );
@@ -780,6 +752,150 @@ onTap: () {
                     active ? FontWeight.bold : FontWeight.normal,
                 color: active ? AppColors.darkGreen : Colors.white,
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+
+class HoldToSosButton extends StatefulWidget {
+  const HoldToSosButton({
+    super.key,
+    required this.onActivated,
+  });
+
+  final VoidCallback onActivated;
+
+  @override
+  State<HoldToSosButton> createState() =>
+      _HoldToSosButtonState();
+}
+
+class _HoldToSosButtonState extends State<HoldToSosButton> {
+  Timer? _timer;
+
+  double progress = 0;
+  bool isHolding = false;
+  
+
+  static const int holdDuration = 4;
+
+  void _startHolding() {
+    if (isHolding) return;
+
+    setState(() {
+      isHolding = true;
+      progress = 0;
+    });
+
+    int elapsedMilliseconds = 0;
+
+    _timer = Timer.periodic(
+      const Duration(milliseconds: 50),
+      (timer) {
+        elapsedMilliseconds += 50;
+
+        if (!mounted) {
+          timer.cancel();
+          return;
+        }
+
+        setState(() {
+          progress = elapsedMilliseconds /
+              (holdDuration * 1000);
+        });
+
+        if (elapsedMilliseconds >= holdDuration * 1000) {
+          timer.cancel();
+
+          setState(() {
+            progress = 1;
+            isHolding = false;
+          });
+
+          widget.onActivated();
+        }
+      },
+    );
+  }
+
+  void _stopHolding() {
+  if (!isHolding) return;
+
+  _timer?.cancel();
+
+  setState(() {
+    isHolding = false;
+    progress = 0;
+  });
+}
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      onPointerDown: (_) => _startHolding(),
+      onPointerUp: (_) => _stopHolding(),
+      onPointerCancel: (_) => _stopHolding(),
+      child: Container(
+        height: 65,
+        width: 65,
+        decoration: BoxDecoration(
+          color: const Color(0xFFB00020),
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: Colors.white,
+            width: 3,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.2),
+              blurRadius: 8,
+              offset: const Offset(0, 3),
+            ),
+          ],
+        ),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            SizedBox(
+              height: 57,
+              width: 57,
+              child: CircularProgressIndicator(
+                value: progress,
+                strokeWidth: 3,
+                backgroundColor: Colors.white24,
+                valueColor:
+                    const AlwaysStoppedAnimation<Color>(
+                  Colors.white,
+                ),
+              ),
+            ),
+
+            const Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.sos,
+                  color: Colors.white,
+                  size: 27,
+                ),
+                Text(
+                  'SOS',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 9,
+                  ),
+                ),
+              ],
             ),
           ],
         ),
