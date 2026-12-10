@@ -6,6 +6,7 @@ import 'core/app_routes.dart';
 import 'modules/dashboard/home_screen.dart';
 import 'modules/sos/sos_screen.dart';
 import 'modules/reports/my_reports.dart';
+import 'modules/notifications/notifications_screen.dart';
 
 void main() {
   runApp(const SecureUApp());
@@ -47,11 +48,7 @@ AppRoutes.myReports: (context) => const MyReportsScreen(),
 
 
         AppRoutes.notifications: (context) =>
-            const PlaceholderScreen(
-              title: 'Notifications',
-              description: 'View your latest notifications and updates.',
-              icon: Icons.notifications_outlined,
-            ),
+    const NotificationsScreen(),
 
         AppRoutes.profile: (context) =>
             const PlaceholderScreen(
