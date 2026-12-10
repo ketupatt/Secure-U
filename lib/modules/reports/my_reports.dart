@@ -2,13 +2,12 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_routes.dart';
-import '../dashboard/home_screen.dart';
-import '../sos/sos_screen.dart';
+import 'incident_report.dart';
+import 'report_details.dart';
 
 const Color _navy = Color(0xFF142D2C);
 const Color _teal = Color(0xFF168F89);
 const Color _gold = Color(0xFFDDAA24);
-const Color _background = Color(0xFFF7F8F8);
 
 class MyReportsScreen extends StatefulWidget {
   const MyReportsScreen({super.key});
@@ -24,19 +23,15 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
   String selectedStatus = 'All';
   bool newestFirst = true;
 
-  void _showSosDialog() {
-  showDialog(
-    context: context,
-    barrierDismissible: false,
-    builder: (context) => const SosScreen(),
-  );
-}
+  // SAMPLE DATA
+  // Later, these records will come from Firebase Firestore.
 
   final List<IncidentReport> reports = [
     IncidentReport(
       id: 'C01',
       caseId: 'SU-2026-001',
       title: 'My iPad Is Being Stolen',
+      category: 'Theft / Property Crime',
       status: 'Resolved',
       date: DateTime(2026, 1, 7, 11, 15),
       location: 'Mahallah Aminah',
@@ -47,6 +42,7 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
       id: 'C02',
       caseId: 'SU-2025-002',
       title: 'Suspicious Outsider',
+      category: 'Suspicious Activity',
       status: 'Resolved',
       date: DateTime(2025, 3, 20, 14, 0),
       location: 'Mahallah Aishah',
@@ -57,6 +53,7 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
       id: 'C03',
       caseId: 'SU-2026-003',
       title: 'Unwanted Advances',
+      category: 'Harassment',
       status: 'In Progress',
       date: DateTime(2026, 1, 2, 10, 58),
       location: 'KENMS',
@@ -67,6 +64,7 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
       id: 'C04',
       caseId: 'SU-2026-004',
       title: 'Mocking in Public',
+      category: 'Bullying',
       status: 'Pending',
       date: DateTime(2026, 5, 6, 9, 0),
       location: 'KAED',
@@ -88,7 +86,7 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
     super.dispose();
   }
 
-  // FILTER AND SEARCH REPORTS
+  // SEARCH, FILTER AND SORT
 
   List<IncidentReport> get filteredReports {
     final query = _searchController.text.toLowerCase().trim();
@@ -135,6 +133,8 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
         '${date.year} · $hour:$minute $period';
   }
 
+  // STATUS COLOURS
+
   Color statusColor(String status) {
     switch (status) {
       case 'Resolved':
@@ -143,49 +143,52 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
         return const Color(0xFF24A967);
       case 'Pending':
         return const Color(0xFFE7A52B);
+      case 'Under Review':
+        return const Color(0xFF8B70C8);
       default:
         return Colors.grey;
     }
   }
-
-  // MAIN SCREEN
 
   @override
   Widget build(BuildContext context) {
     final visibleReports = filteredReports;
 
     return Scaffold(
-      backgroundColor: _background,
+      backgroundColor: const Color(0xFFF7F8F8),
       body: SafeArea(
         bottom: false,
         child: Column(
           children: [
             _buildHeader(),
+
             Expanded(
               child: Column(
                 children: [
                   _buildReportControls(visibleReports.length),
+
                   Expanded(
                     child: visibleReports.isEmpty
                         ? _buildEmptyState()
-                        : 
-ListView.separated(
-  padding: const EdgeInsets.fromLTRB(18, 8, 18, 20),
-  itemCount: visibleReports.length,
-  separatorBuilder: (context, index) {
-    return const SizedBox(height: 12);
-  },
-  itemBuilder: (context, index) {
-    return _buildReportCard(
-      visibleReports[index],
-    );
-  },
-),
-
+                        : ListView.separated(
+                            padding: const EdgeInsets.fromLTRB(
+                              18, 8, 18, 20,
+                            ),
+                            itemCount: visibleReports.length,
+                            separatorBuilder: (context, index) {
+                              return const SizedBox(height: 12);
+                            },
+                            itemBuilder: (context, index) {
+                              return _buildReportCard(
+                                visibleReports[index],
+                              );
+                            },
+                          ),
                   ),
                 ],
               ),
             ),
+
             _buildBottomNavigation(),
           ],
         ),
@@ -291,8 +294,6 @@ ListView.separated(
 
           const SizedBox(height: 13),
 
-          // MOBILE-FRIENDLY STATUS FILTERS
-
           const Text(
             'Filter by status',
             style: TextStyle(
@@ -323,9 +324,7 @@ ListView.separated(
                     selectedColor: _teal,
                     backgroundColor: Colors.white,
                     labelStyle: TextStyle(
-                      color: selected
-                          ? Colors.white
-                          : _navy,
+                      color: selected ? Colors.white : _navy,
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
                     ),
@@ -345,8 +344,6 @@ ListView.separated(
           ),
 
           const SizedBox(height: 10),
-
-          // SORTING
 
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -427,10 +424,8 @@ ListView.separated(
           Navigator.push(
             context,
             MaterialPageRoute(
-              builder: (_) => ReportDetailScreen(
+              builder: (_) => ReportDetailsScreen(
                 report: report,
-                formattedDate: formatDate(report.date),
-                statusColor: color,
               ),
             ),
           );
@@ -715,14 +710,43 @@ ListView.separated(
             ),
           ),
 
-         
-Positioned(
-  top: -12,
-  child: HoldToSosButton(
-    onActivated: _showSosDialog,
-  ),
-),
+          // SOS BUTTON
+          // Keep your existing shared SOS implementation
+          // when we integrate the common navigation shell.
 
+          Positioned(
+            top: -12,
+            child: Container(
+              height: 59,
+              width: 59,
+              decoration: BoxDecoration(
+                color: const Color(0xFFB00020),
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: Colors.white,
+                  width: 3,
+                ),
+              ),
+              child: const Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.sos,
+                    color: Colors.white,
+                    size: 26,
+                  ),
+                  Text(
+                    'SOS',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 9,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -761,241 +785,6 @@ Positioned(
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-// --------------------------------------------------
-// REPORT MODEL
-// --------------------------------------------------
-
-class IncidentReport {
-  final String id;
-  final String caseId;
-  final String title;
-  final String status;
-  final DateTime date;
-  final String location;
-  final String description;
-
-  const IncidentReport({
-    required this.id,
-    required this.caseId,
-    required this.title,
-    required this.status,
-    required this.date,
-    required this.location,
-    required this.description,
-  });
-}
-
-// --------------------------------------------------
-// REPORT DETAILS SCREEN
-// --------------------------------------------------
-
-class ReportDetailScreen extends StatelessWidget {
-  const ReportDetailScreen({
-    super.key,
-    required this.report,
-    required this.formattedDate,
-    required this.statusColor,
-  });
-
-  final IncidentReport report;
-  final String formattedDate;
-  final Color statusColor;
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: _background,
-      appBar: AppBar(
-        backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
-        title: const Text(
-          'Report Details',
-          style: TextStyle(fontSize: 18),
-        ),
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(15),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'CASE IDENTIFICATION',
-                    style: TextStyle(
-                      color: Colors.black54,
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 7),
-                  Text(
-                    report.caseId,
-                    style: const TextStyle(
-                      color: _navy,
-                      fontSize: 21,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    report.title,
-                    style: const TextStyle(
-                      color: _navy,
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      const Text(
-                        'Current status: ',
-                        style: TextStyle(fontSize: 12),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: statusColor.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(15),
-                        ),
-                        child: Text(
-                          report.status,
-                          style: TextStyle(
-                            color: statusColor,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 18),
-
-            _detailSection(
-              'Incident Information',
-              [
-                _detailRow('Case ID', report.caseId),
-                _detailRow('Category', report.title),
-                _detailRow('Location', report.location),
-                _detailRow('Submitted', formattedDate),
-              ],
-            ),
-
-            const SizedBox(height: 16),
-
-            _detailSection(
-              'Incident Description',
-              [
-                Text(
-                  report.description,
-                  style: const TextStyle(
-                    color: Colors.black87,
-                    fontSize: 13,
-                    height: 1.6,
-                  ),
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 18),
-
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(13),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFFF3D8),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: const Text(
-                'This is sample report information for the prototype. '
-                'Actual case updates will appear after Firebase integration.',
-                style: TextStyle(
-                  fontSize: 11,
-                  height: 1.5,
-                  color: Colors.black87,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _detailSection(String title, List<Widget> children) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: const TextStyle(
-              fontWeight: FontWeight.bold,
-              color: _navy,
-              fontSize: 15,
-            ),
-          ),
-          const SizedBox(height: 14),
-          ...children,
-        ],
-      ),
-    );
-  }
-
-  Widget _detailRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 95,
-            child: Text(
-              label,
-              style: const TextStyle(
-                color: Colors.black54,
-                fontSize: 12,
-              ),
-            ),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              style: const TextStyle(
-                color: _navy,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
