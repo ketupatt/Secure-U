@@ -1,0 +1,40 @@
+name: SecuredU
+description: "SecuredU campus safety app."
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.11.4
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  supabase_flutter: ^2.8.0
+  google_sign_in: ^7.0.0
+  file_picker: 8.3.7
+  image_picker: 1.1.2
+  shared_preferences: ^2.5.6
+  local_auth: ^3.0.2
+  geolocator: ^14.0.2
+  app_settings: ^9.0.1
+  flutter_local_notifications: 19.0.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/images/SecureU_logo.png
+    - assets/images/emergency.png
+    - assets/images/phone.png
+    - assets/images/header.png
+    - assets/images/stash_inbox.png
+    - assets/images/iium_logo.png
+    - assets/images/googleicon.jpg
+    - assets/images/iium_logo.gif
