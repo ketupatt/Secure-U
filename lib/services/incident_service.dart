@@ -1,0 +1,206 @@
+import 'dart:typed_data';
+
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+/// false = demo mode (nothing leaves the app, no Supabase keys needed)
+/// true  = saves to Supabase (after keys are in and the SQL has been run)
+const bool kUseSupabaseForIncidents = true;
+
+const int kMaxEvidenceBytes = 30 * 1024 * 1024; // 30 MB per file
+const int kMaxEvidenceFiles = 5;
+
+enum EvidenceKind { photo, file, audio }
+
+class EvidenceFile {
+  final String name;
+  final Uint8List bytes;
+  final EvidenceKind kind;
+
+  const EvidenceFile({
+    required this.name,
+    required this.bytes,
+    required this.kind,
+  });
+
+  int get sizeBytes => bytes.length;
+
+  String get sizeLabel => sizeBytes >= 1024 * 1024
+      ? '${(sizeBytes / 1048576).toStringAsFixed(1)} MB'
+      : '${(sizeBytes / 1024).ceil()} KB';
+
+  String get contentType {
+    final ext = name.contains('.') ? name.split('.').last.toLowerCase() : '';
+    const types = {
+      'jpg': 'image/jpeg',
+      'jpeg': 'image/jpeg',
+      'png': 'image/png',
+      'gif': 'image/gif',
+      'webp': 'image/webp',
+      'heic': 'image/heic',
+      'mp3': 'audio/mpeg',
+      'm4a': 'audio/mp4',
+      'wav': 'audio/wav',
+      'aac': 'audio/aac',
+      'pdf': 'application/pdf',
+      'mp4': 'video/mp4',
+    };
+    return types[ext] ?? 'application/octet-stream';
+  }
+}
+
+/// Everything the student filled in across the 3 parts.
+class IncidentDraft {
+  final String title;
+  final String categoryCode;
+  final String locationCode;
+  final String description;
+  final DateTime incidentAt;
+  final List<EvidenceFile> evidence;
+  final String? contactName;
+  final String? contactEmail;
+
+  const IncidentDraft({
+    required this.title,
+    required this.categoryCode,
+    required this.locationCode,
+    required this.description,
+    required this.incidentAt,
+    required this.evidence,
+    required this.contactName,
+    required this.contactEmail,
+  });
+}
+
+/// A saved report. Module 5 (My Reports / Report Details) reads this.
+class IncidentReport {
+  final String caseId;
+  final String title;
+  final String categoryCode;
+  final String locationCode;
+  final String description;
+  final String status; // submitted | under_review | resolved | rejected
+  final DateTime incidentAt;
+  final DateTime createdAt;
+
+  const IncidentReport({
+    required this.caseId,
+    required this.title,
+    required this.categoryCode,
+    required this.locationCode,
+    required this.description,
+    required this.status,
+    required this.incidentAt,
+    required this.createdAt,
+  });
+
+  factory IncidentReport.fromMap(Map<String, dynamic> m) => IncidentReport(
+    caseId: m['case_id'] as String,
+    title: m['title'] as String,
+    categoryCode: m['category_code'] as String,
+    locationCode: m['location_code'] as String,
+    description: m['description'] as String,
+    status: m['status'] as String,
+    incidentAt: DateTime.parse(m['incident_at'] as String).toLocal(),
+    createdAt: DateTime.parse(m['created_at'] as String).toLocal(),
+  );
+}
+
+class IncidentService {
+  IncidentService._();
+  static final IncidentService instance = IncidentService._();
+
+  // Demo mode storage (lost when the app restarts).
+  final List<IncidentReport> _demoReports = [];
+  int _demoCounter = 0;
+
+  SupabaseClient get _db => Supabase.instance.client;
+
+  /// Saves the report and returns its Case ID.
+  Future<String> submit(IncidentDraft draft) =>
+      kUseSupabaseForIncidents ? _submitToSupabase(draft) : _submitDemo(draft);
+
+  /// Reports of the logged-in student, newest first (for Module 5).
+  Future<List<IncidentReport>> listMyReports() async {
+    if (!kUseSupabaseForIncidents) {
+      return List.unmodifiable(_demoReports.reversed);
+    }
+    final rows = await _db
+        .from('incident_reports')
+        .select()
+        .eq('user_id', _db.auth.currentUser!.id)
+        .order('created_at', ascending: false);
+    return rows.map(IncidentReport.fromMap).toList();
+  }
+
+  // ───────────────────────── demo mode ─────────────────────────
+
+  Future<String> _submitDemo(IncidentDraft d) async {
+    await Future.delayed(const Duration(milliseconds: 900));
+    _demoCounter++;
+    final caseId =
+        'SU-${DateTime.now().year}-${_demoCounter.toString().padLeft(5, '0')}';
+    _demoReports.add(
+      IncidentReport(
+        caseId: caseId,
+        title: d.title,
+        categoryCode: d.categoryCode,
+        locationCode: d.locationCode,
+        description: d.description,
+        status: 'submitted',
+        incidentAt: d.incidentAt,
+        createdAt: DateTime.now(),
+      ),
+    );
+    return caseId;
+  }
+
+  // ───────────────────────── Supabase mode ─────────────────────────
+
+  Future<String> _submitToSupabase(IncidentDraft d) async {
+    final user = _db.auth.currentUser;
+    if (user == null) throw Exception('You must be logged in.');
+
+    // 1. The report row. case_id is generated by the database.
+    final row = await _db
+        .from('incident_reports')
+        .insert({
+          'user_id': user.id,
+          'title': d.title,
+          'category_code': d.categoryCode,
+          'location_code': d.locationCode,
+          'description': d.description,
+          'incident_at': d.incidentAt.toUtc().toIso8601String(),
+          'contact_name': d.contactName,
+          'contact_email': d.contactEmail,
+        })
+        .select('id, case_id')
+        .single();
+
+    final reportId = row['id'] as String;
+    final caseId = row['case_id'] as String;
+
+    // 2. Each evidence file: upload to Storage, then link it to the report.
+    for (final f in d.evidence) {
+      final safeName = f.name.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+      final path =
+          '${user.id}/$reportId/${DateTime.now().millisecondsSinceEpoch}_$safeName';
+
+      await _db.storage
+          .from('incident-evidence')
+          .uploadBinary(
+            path,
+            f.bytes,
+            fileOptions: FileOptions(contentType: f.contentType),
+          );
+
+      await _db.from('incident_evidence').insert({
+        'report_id': reportId,
+        'kind': f.kind.name,
+        'file_name': f.name,
+        'storage_path': path,
+        'size_bytes': f.sizeBytes,
+      });
+    }
+    return caseId;
+  }
+}

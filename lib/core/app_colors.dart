@@ -2,11 +2,20 @@
 import 'package:flutter/material.dart';
 
 class AppColors {
+  AppColors._();
+
   // Main SecureU colours
   static const Color teal = Color(0xFF159B99);
   static const Color darkGreen = Color(0xFF004D49);
   static const Color gold = Color(0xFFDCA322);
   static const Color navy = Color(0xFF202B2A);
+
+  // Additional colours for Person 1 screens
+  static const Color black = Color(0xFF000000);
+  static const Color danger = Color(0xFFB00000);
+  static const Color fieldFill = Color(0xFFF4F5F6);
+  static const Color border = Color(0xFFE0E3E5);
+  static const Color mutedText = Color(0xFF6B7280);
 
   // Background colours
   static const Color background = Color(0xFFFFFFFF);
@@ -16,8 +25,6 @@ class AppColors {
   // Emergency colours
   static const Color sosRed = Color(0xFFA60000);
   static const Color sosDarkRed = Color(0xFF650000);
-
-  // Button colours
   static const Color callButton = Color(0xFF303030);
 
   // Report status colours
@@ -26,4 +33,41 @@ class AppColors {
   static const Color inProgress = Color(0xFF9C27B0);
   static const Color resolved = Color(0xFF4CAF50);
   static const Color closed = Color(0xFF757575);
+}
+
+// Shared SecureU theme
+ThemeData buildAppTheme() {
+  final base = ThemeData(
+    useMaterial3: true,
+    fontFamily: 'Roboto',
+    colorScheme: ColorScheme.fromSeed(
+      seedColor: AppColors.teal,
+      primary: AppColors.teal,
+      secondary: AppColors.gold,
+    ),
+    scaffoldBackgroundColor: AppColors.background,
+  );
+
+  return base.copyWith(
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: ElevatedButton.styleFrom(
+        backgroundColor: AppColors.black,
+        foregroundColor: Colors.white,
+        minimumSize: const Size.fromHeight(52),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+        textStyle: const TextStyle(
+          fontWeight: FontWeight.w700,
+          fontSize: 15,
+        ),
+        elevation: 3,
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        foregroundColor: AppColors.teal,
+      ),
+    ),
+  );
 }
