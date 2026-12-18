@@ -1,7 +1,8 @@
-
 import 'package:flutter/material.dart';
 
 import '../../core/app_routes.dart';
+import '../../core/incident_options.dart';
+import '../../services/incident_service.dart' as incident_service;
 import 'incident_report.dart';
 import 'report_details.dart';
 
@@ -23,62 +24,97 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
   String selectedStatus = 'All';
   bool newestFirst = true;
 
-  // SAMPLE DATA
-  // Later, these records will come from Firebase Firestore.
-
-  final List<IncidentReport> reports = [
-    IncidentReport(
-      id: 'C01',
-      caseId: 'SU-2026-001',
-      title: 'My iPad Is Being Stolen',
-      category: 'Theft / Property Crime',
-      status: 'Resolved',
-      date: DateTime(2026, 1, 7, 11, 15),
-      location: 'Mahallah Aminah',
-      description:
-          'A student reported a stolen iPad within the residential area.',
-    ),
-    IncidentReport(
-      id: 'C02',
-      caseId: 'SU-2025-002',
-      title: 'Suspicious Outsider',
-      category: 'Suspicious Activity',
-      status: 'Resolved',
-      date: DateTime(2025, 3, 20, 14, 0),
-      location: 'Mahallah Aishah',
-      description:
-          'A suspicious individual was noticed around the residential area.',
-    ),
-    IncidentReport(
-      id: 'C03',
-      caseId: 'SU-2026-003',
-      title: 'Unwanted Advances',
-      category: 'Harassment',
-      status: 'In Progress',
-      date: DateTime(2026, 1, 2, 10, 58),
-      location: 'KENMS',
-      description:
-          'A student submitted a report regarding unwanted advances.',
-    ),
-    IncidentReport(
-      id: 'C04',
-      caseId: 'SU-2026-004',
-      title: 'Mocking in Public',
-      category: 'Bullying',
-      status: 'Pending',
-      date: DateTime(2026, 5, 6, 9, 0),
-      location: 'KAED',
-      description:
-          'A student reported an incident involving public mocking.',
-    ),
-  ];
+  // Reports are loaded from Supabase instead of hardcoded sample data.
+  List<IncidentReport> reports = [];
+  bool _isLoading = true;
+  String? _loadError;
 
   final List<String> statuses = [
     'All',
     'Pending',
+    'Under Review',
     'In Progress',
     'Resolved',
+    'Rejected',
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadReports();
+  }
+
+  Future<void> _loadReports() async {
+    if (mounted) {
+      setState(() {
+        _isLoading = true;
+        _loadError = null;
+      });
+    }
+
+    try {
+      final databaseReports =
+          await incident_service.IncidentService.instance.listMyReports();
+
+      final loadedReports = databaseReports.map((record) {
+        final caseId = record.caseId;
+        final shortId = caseId.length > 4
+            ? caseId.substring(caseId.length - 4)
+            : caseId;
+
+        return IncidentReport(
+          id: shortId,
+          caseId: caseId,
+          title: record.title,
+          category: _optionLabel(
+            IncidentOptions.categories,
+            record.categoryCode,
+          ),
+          description: record.description,
+          location: _optionLabel(
+            IncidentOptions.locations,
+            record.locationCode,
+          ),
+          status: _displayStatus(record.status),
+          date: record.incidentAt,
+        );
+      }).toList();
+
+      if (!mounted) return;
+      setState(() {
+        reports = loadedReports;
+        _isLoading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadError = error.toString();
+        _isLoading = false;
+      });
+    }
+  }
+
+  String _optionLabel(List<Option> options, String code) {
+    for (final option in options) {
+      if (option.code == code) return option.label;
+    }
+    return code.replaceAll('_', ' ');
+  }
+
+  String _displayStatus(String status) {
+    switch (status) {
+      case 'submitted':
+        return 'Pending';
+      case 'under_review':
+        return 'Under Review';
+      case 'resolved':
+        return 'Resolved';
+      case 'rejected':
+        return 'Rejected';
+      default:
+        return status;
+    }
+  }
 
   @override
   void dispose() {
@@ -117,9 +153,8 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
 
   String formatDate(DateTime date) {
     const months = [
-      'Jan', 'Feb', 'Mar', 'Apr',
-      'May', 'Jun', 'Jul', 'Aug',
-      'Sep', 'Oct', 'Nov', 'Dec',
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
     ];
 
     final hour = date.hour % 12 == 0
@@ -145,6 +180,8 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
         return const Color(0xFFE7A52B);
       case 'Under Review':
         return const Color(0xFF8B70C8);
+      case 'Rejected':
+        return const Color(0xFFB00020);
       default:
         return Colors.grey;
     }
@@ -168,22 +205,36 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
                   _buildReportControls(visibleReports.length),
 
                   Expanded(
-                    child: visibleReports.isEmpty
-                        ? _buildEmptyState()
-                        : ListView.separated(
-                            padding: const EdgeInsets.fromLTRB(
-                              18, 8, 18, 20,
+                    child: _isLoading
+                        ? const Center(
+                            child: CircularProgressIndicator(
+                              color: _teal,
                             ),
-                            itemCount: visibleReports.length,
-                            separatorBuilder: (context, index) {
-                              return const SizedBox(height: 12);
-                            },
-                            itemBuilder: (context, index) {
-                              return _buildReportCard(
-                                visibleReports[index],
-                              );
-                            },
-                          ),
+                          )
+                        : _loadError != null
+                            ? _buildLoadError()
+                            : visibleReports.isEmpty
+                                ? _buildEmptyState()
+                                : RefreshIndicator(
+                                    onRefresh: _loadReports,
+                                    color: _teal,
+                                    child: ListView.separated(
+                                      physics:
+                                          const AlwaysScrollableScrollPhysics(),
+                                      padding: const EdgeInsets.fromLTRB(
+                                        18, 8, 18, 20,
+                                      ),
+                                      itemCount: visibleReports.length,
+                                      separatorBuilder: (context, index) {
+                                        return const SizedBox(height: 12);
+                                      },
+                                      itemBuilder: (context, index) {
+                                        return _buildReportCard(
+                                          visibleReports[index],
+                                        );
+                                      },
+                                    ),
+                                  ),
                   ),
                 ],
               ),
@@ -639,6 +690,53 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
                 fontSize: 12,
                 color: Colors.black54,
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // LOAD ERROR
+
+  Widget _buildLoadError() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.cloud_off_outlined,
+              size: 54,
+              color: Colors.grey.shade500,
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Could not load your reports',
+              style: TextStyle(
+                color: _navy,
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _loadError ?? 'Please check your connection and try again.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Colors.black54,
+                fontSize: 11,
+              ),
+            ),
+            const SizedBox(height: 16),
+            ElevatedButton(
+              onPressed: _loadReports,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _teal,
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Try again'),
             ),
           ],
         ),

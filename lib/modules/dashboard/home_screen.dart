@@ -1,37 +1,112 @@
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'dart:async';
-import '../../modules/sos/sos_screen.dart';
 
+import '../../modules/sos/sos_screen.dart';
 import '../../core/app_colors.dart';
 import '../../core/app_routes.dart';
 
-class HomeScreen extends StatelessWidget {
-  const HomeScreen({
-    super.key,
-    this.studentName = 'Lyna Aznin',
-    this.totalCases = 4,
-  });
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
 
-  final String studentName;
-  final int totalCases;
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  String _studentName = 'Student';
+  int _totalCases = 0;
+  bool _isLoadingDashboard = true;
+  String? _dashboardError;
 
   // IIUM Gombak campus approximate centre.
-  static const LatLng campusLocation = LatLng(
-    3.25307,
-    101.73636,
-  );
+  static const LatLng campusLocation = LatLng(3.25307, 101.73636);
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDashboardData();
+  }
+
+  /// Loads the signed-in student's profile and their own incident count.
+  /// RLS on both tables should also restrict access to the current user.
+  Future<void> _loadDashboardData() async {
+    setState(() {
+      _isLoadingDashboard = true;
+      _dashboardError = null;
+    });
+
+    try {
+      final supabase = Supabase.instance.client;
+      final user = supabase.auth.currentUser;
+
+      if (user == null) {
+        throw Exception('No signed-in user was found. Please log in again.');
+      }
+
+      final profile = await supabase
+          .from('profiles')
+          .select('full_name')
+          .eq('id', user.id)
+          .maybeSingle();
+
+      // Select only IDs and page through the results so the count remains
+      // accurate even if the student has more than the API's row limit.
+      // The user_id filter and RLS protect this query.
+      var reportCount = 0;
+      var start = 0;
+      const pageSize = 1000;
+
+      while (true) {
+        final page = await supabase
+            .from('incident_reports')
+            .select('id')
+            .eq('user_id', user.id)
+            .range(start, start + pageSize - 1);
+
+        reportCount += page.length;
+        if (page.length < pageSize) break;
+        start += page.length;
+      }
+
+      final profileName = profile?['full_name']?.toString().trim();
+      final metadataName = user.userMetadata?['full_name']?.toString().trim();
+
+      final resolvedName = (profileName != null && profileName.isNotEmpty)
+          ? profileName
+          : (metadataName != null && metadataName.isNotEmpty)
+          ? metadataName
+          : 'Student';
+
+      if (!mounted) return;
+
+      setState(() {
+        _studentName = resolvedName;
+        _totalCases = reportCount;
+        _isLoadingDashboard = false;
+        _dashboardError = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        _isLoadingDashboard = false;
+        _dashboardError = error.toString();
+      });
+    }
+  }
 
   void _showSosDialog(BuildContext context) {
-  showDialog(
-    context: context,
-    barrierDismissible: false,
-    builder: (context) => const SosScreen(),
-  );
-}
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => const SosScreen(),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -42,15 +117,15 @@ class HomeScreen extends StatelessWidget {
         child: Column(
           children: [
             Expanded(
-              child: CustomScrollView(
-                slivers: [
-                  SliverToBoxAdapter(
-                    child: _buildHeader(context),
-                  ),
-                  SliverToBoxAdapter(
-                    child: _buildDashboardContent(context),
-                  ),
-                ],
+              child: RefreshIndicator(
+                onRefresh: _loadDashboardData,
+                child: CustomScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  slivers: [
+                    SliverToBoxAdapter(child: _buildHeader(context)),
+                    SliverToBoxAdapter(child: _buildDashboardContent(context)),
+                  ],
+                ),
               ),
             ),
             _buildBottomNavigation(context),
@@ -75,18 +150,14 @@ class HomeScreen extends StatelessWidget {
               fit: BoxFit.cover,
               alignment: Alignment.topCenter,
               errorBuilder: (context, error, stackTrace) {
-                return Container(
-                  color: AppColors.lightTeal,
-                );
+                return Container(color: AppColors.lightTeal);
               },
             ),
           ),
 
           // Soft overlay to improve text readability.
           Positioned.fill(
-            child: Container(
-              color: Colors.white.withValues(alpha: 0.23),
-            ),
+            child: Container(color: Colors.white.withValues(alpha: 0.23)),
           ),
 
           Padding(
@@ -109,7 +180,7 @@ class HomeScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          studentName,
+                          _studentName,
                           style: const TextStyle(
                             fontSize: 24,
                             fontWeight: FontWeight.bold,
@@ -133,10 +204,7 @@ class HomeScreen extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: Colors.white,
                         shape: BoxShape.circle,
-                        border: Border.all(
-                          color: AppColors.gold,
-                          width: 2,
-                        ),
+                        border: Border.all(color: AppColors.gold, width: 2),
                       ),
                       child: ClipOval(
                         child: Image.asset(
@@ -168,11 +236,14 @@ class HomeScreen extends StatelessWidget {
                         subtitle: 'Report an incident',
                         icon: Icons.edit_document,
                         color: AppColors.gold,
-                        onTap: () {
-                          Navigator.pushNamed(
+                        onTap: () async {
+                          await Navigator.pushNamed(
                             context,
                             AppRoutes.incidentReporting,
                           );
+                          if (mounted) {
+                            await _loadDashboardData();
+                          }
                         },
                       ),
                     ),
@@ -185,9 +256,9 @@ class HomeScreen extends StatelessWidget {
                         subtitle: 'Contact campus security',
                         icon: Icons.phone_in_talk,
                         color: AppColors.darkGreen,
-onTap: () {
-  _callOsem(context);
-},
+                        onTap: () {
+                          _callOsem(context);
+                        },
                       ),
                     ),
                   ],
@@ -207,16 +278,11 @@ onTap: () {
   Widget _buildTotalCasesCard() {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(
-        horizontal: 17,
-        vertical: 13,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 13),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: AppColors.teal.withValues(alpha: 0.15),
-        ),
+        border: Border.all(color: AppColors.teal.withValues(alpha: 0.15)),
         boxShadow: [
           BoxShadow(
             color: AppColors.darkGreen.withValues(alpha: 0.07),
@@ -258,29 +324,28 @@ onTap: () {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  '$totalCases',
+                  _isLoadingDashboard
+                      ? '...'
+                      : _dashboardError != null
+                      ? '—'
+                      : '$_totalCases',
                   style: const TextStyle(
                     fontSize: 25,
                     fontWeight: FontWeight.bold,
                     color: AppColors.darkGreen,
                   ),
                 ),
-                const Text(
-                  'Your submitted incident reports',
-                  style: TextStyle(
-                    fontSize: 10,
-                    color: Colors.black54,
-                  ),
+                Text(
+                  _dashboardError != null
+                      ? 'Unable to load reports. Pull down to retry.'
+                      : 'Your submitted incident reports',
+                  style: const TextStyle(fontSize: 10, color: Colors.black54),
                 ),
               ],
             ),
           ),
 
-          const Icon(
-            Icons.trending_up,
-            color: AppColors.teal,
-            size: 23,
-          ),
+          const Icon(Icons.trending_up, color: AppColors.teal, size: 23),
         ],
       ),
     );
@@ -333,11 +398,7 @@ onTap: () {
                 ),
               ),
 
-              Icon(
-                icon,
-                color: Colors.white,
-                size: 25,
-              ),
+              Icon(icon, color: Colors.white, size: 25),
             ],
           ),
         ),
@@ -363,6 +424,81 @@ onTap: () {
           const SizedBox(height: 12),
 
           _buildRealCampusMap(),
+
+          const SizedBox(height: 23),
+
+          _buildSectionHeading(
+            'Campus Announcements',
+            'Important updates from OSEM.',
+          ),
+
+          const SizedBox(height: 12),
+
+          Material(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(15),
+            child: InkWell(
+              onTap: () =>
+                  Navigator.pushNamed(context, AppRoutes.announcements),
+              borderRadius: BorderRadius.circular(15),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(15),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(15),
+                  border: Border.all(
+                    color: AppColors.teal.withValues(alpha: 0.18),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 45,
+                      height: 45,
+                      decoration: BoxDecoration(
+                        color: AppColors.lightGold,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.campaign_rounded,
+                        color: AppColors.darkGreen,
+                        size: 25,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Campus Safety Updates',
+                            style: TextStyle(
+                              color: AppColors.darkGreen,
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          SizedBox(height: 4),
+                          Text(
+                            'View the latest announcements and alerts.',
+                            style: TextStyle(
+                              color: Colors.black54,
+                              fontSize: 10,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(
+                      Icons.arrow_forward_ios_rounded,
+                      color: AppColors.teal,
+                      size: 16,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
 
           const SizedBox(height: 23),
 
@@ -396,41 +532,31 @@ onTap: () {
         const SizedBox(height: 3),
         Text(
           subtitle,
-          style: const TextStyle(
-            fontSize: 11,
-            color: Colors.black54,
-          ),
+          style: const TextStyle(fontSize: 11, color: Colors.black54),
         ),
       ],
     );
   }
 
   Future<void> _callOsem(BuildContext context) async {
-  final Uri phoneUri = Uri(
-    scheme: 'tel',
-    path: '+60364215555',
-  );
+    final Uri phoneUri = Uri(scheme: 'tel', path: '+60364215555');
 
-  try {
-    final bool launched = await launchUrl(phoneUri);
+    try {
+      final bool launched = await launchUrl(phoneUri);
 
-    if (!launched && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Unable to open the phone dialler.'),
-        ),
-      );
-    }
-  } catch (e) {
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Unable to open the phone dialler.'),
-        ),
-      );
+      if (!launched && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Unable to open the phone dialler.')),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Unable to open the phone dialler.')),
+        );
+      }
     }
   }
-}
 
   // --------------------------------------------------
   // REAL IIUM CAMPUS MAP
@@ -463,8 +589,7 @@ onTap: () {
             ),
             children: [
               TileLayer(
-                urlTemplate:
-                    'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                 userAgentPackageName: 'com.example.secure_u',
               ),
 
@@ -512,21 +637,14 @@ onTap: () {
             top: 10,
             left: 10,
             child: Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 10,
-                vertical: 7,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(8),
               ),
               child: const Row(
                 children: [
-                  Icon(
-                    Icons.map_outlined,
-                    color: AppColors.teal,
-                    size: 16,
-                  ),
+                  Icon(Icons.map_outlined, color: AppColors.teal, size: 16),
                   SizedBox(width: 5),
                   Text(
                     'IIUM Campus',
@@ -547,16 +665,10 @@ onTap: () {
             right: 7,
             child: Container(
               color: Colors.white.withValues(alpha: 0.85),
-              padding: const EdgeInsets.symmetric(
-                horizontal: 5,
-                vertical: 2,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
               child: const Text(
                 '© OpenStreetMap contributors',
-                style: TextStyle(
-                  fontSize: 8,
-                  color: Colors.black87,
-                ),
+                style: TextStyle(fontSize: 8, color: Colors.black87),
               ),
             ),
           ),
@@ -576,9 +688,7 @@ onTap: () {
       decoration: BoxDecoration(
         color: AppColors.lightGold,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: AppColors.gold.withValues(alpha: 0.35),
-        ),
+        border: Border.all(color: AppColors.gold.withValues(alpha: 0.35)),
       ),
       child: Row(
         children: [
@@ -681,10 +791,8 @@ onTap: () {
                 _navItem(
                   icon: Icons.description_outlined,
                   label: 'Reports',
-                  onTap: () => Navigator.pushNamed(
-                    context,
-                    AppRoutes.myReports,
-                  ),
+                  onTap: () =>
+                      Navigator.pushNamed(context, AppRoutes.myReports),
                 ),
 
                 const SizedBox(width: 55),
@@ -692,32 +800,27 @@ onTap: () {
                 _navItem(
                   icon: Icons.person_outline,
                   label: 'Profile',
-                  onTap: () => Navigator.pushNamed(
-                    context,
-                    AppRoutes.profile,
-                  ),
+                  onTap: () => Navigator.pushNamed(context, AppRoutes.profile),
                 ),
 
                 _navItem(
                   icon: Icons.notifications_none,
                   label: 'Alerts',
-                  onTap: () => Navigator.pushNamed(
-                    context,
-                    AppRoutes.notifications,
-                  ),
+                  onTap: () =>
+                      Navigator.pushNamed(context, AppRoutes.notifications),
                 ),
               ],
             ),
           ),
 
-Positioned(
-  top: -12,
-  child: HoldToSosButton(
-    onActivated: () {
-      _showSosDialog(context);
-    },
-  ),
-),
+          Positioned(
+            top: -12,
+            child: HoldToSosButton(
+              onActivated: () {
+                _showSosDialog(context);
+              },
+            ),
+          ),
         ],
       ),
     );
@@ -748,8 +851,7 @@ Positioned(
               label,
               style: TextStyle(
                 fontSize: 9,
-                fontWeight:
-                    active ? FontWeight.bold : FontWeight.normal,
+                fontWeight: active ? FontWeight.bold : FontWeight.normal,
                 color: active ? AppColors.darkGreen : Colors.white,
               ),
             ),
@@ -760,18 +862,13 @@ Positioned(
   }
 }
 
-
 class HoldToSosButton extends StatefulWidget {
-  const HoldToSosButton({
-    super.key,
-    required this.onActivated,
-  });
+  const HoldToSosButton({super.key, required this.onActivated});
 
   final VoidCallback onActivated;
 
   @override
-  State<HoldToSosButton> createState() =>
-      _HoldToSosButtonState();
+  State<HoldToSosButton> createState() => _HoldToSosButtonState();
 }
 
 class _HoldToSosButtonState extends State<HoldToSosButton> {
@@ -779,7 +876,6 @@ class _HoldToSosButtonState extends State<HoldToSosButton> {
 
   double progress = 0;
   bool isHolding = false;
-  
 
   static const int holdDuration = 4;
 
@@ -793,45 +889,42 @@ class _HoldToSosButtonState extends State<HoldToSosButton> {
 
     int elapsedMilliseconds = 0;
 
-    _timer = Timer.periodic(
-      const Duration(milliseconds: 50),
-      (timer) {
-        elapsedMilliseconds += 50;
+    _timer = Timer.periodic(const Duration(milliseconds: 50), (timer) {
+      elapsedMilliseconds += 50;
 
-        if (!mounted) {
-          timer.cancel();
-          return;
-        }
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+
+      setState(() {
+        progress = elapsedMilliseconds / (holdDuration * 1000);
+      });
+
+      if (elapsedMilliseconds >= holdDuration * 1000) {
+        timer.cancel();
 
         setState(() {
-          progress = elapsedMilliseconds /
-              (holdDuration * 1000);
+          progress = 1;
+          isHolding = false;
         });
 
-        if (elapsedMilliseconds >= holdDuration * 1000) {
-          timer.cancel();
-
-          setState(() {
-            progress = 1;
-            isHolding = false;
-          });
-
-          widget.onActivated();
-        }
-      },
-    );
+        widget.onActivated();
+      }
+    });
   }
 
   void _stopHolding() {
-  if (!isHolding) return;
+    if (!isHolding) return;
 
-  _timer?.cancel();
+    _timer?.cancel();
 
-  setState(() {
-    isHolding = false;
-    progress = 0;
-  });
-}
+    setState(() {
+      isHolding = false;
+      progress = 0;
+    });
+  }
+
   @override
   void dispose() {
     _timer?.cancel();
@@ -850,10 +943,7 @@ class _HoldToSosButtonState extends State<HoldToSosButton> {
         decoration: BoxDecoration(
           color: const Color(0xFFB00020),
           shape: BoxShape.circle,
-          border: Border.all(
-            color: Colors.white,
-            width: 3,
-          ),
+          border: Border.all(color: Colors.white, width: 3),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.2),
@@ -872,21 +962,14 @@ class _HoldToSosButtonState extends State<HoldToSosButton> {
                 value: progress,
                 strokeWidth: 3,
                 backgroundColor: Colors.white24,
-                valueColor:
-                    const AlwaysStoppedAnimation<Color>(
-                  Colors.white,
-                ),
+                valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
               ),
             ),
 
             const Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(
-                  Icons.sos,
-                  color: Colors.white,
-                  size: 27,
-                ),
+                Icon(Icons.sos, color: Colors.white, size: 27),
                 Text(
                   'SOS',
                   style: TextStyle(

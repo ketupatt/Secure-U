@@ -1,4 +1,3 @@
-
 class AppRoutes {
   // Main navigation
   static const String dashboard = '/dashboard';
@@ -12,6 +11,9 @@ class AppRoutes {
 
   // Notifications
   static const String notifications = '/notifications';
+
+  // Campus Announcements
+  static const String announcements = '/announcements';
 
   // Person 1's modules
   static const String login = '/login';

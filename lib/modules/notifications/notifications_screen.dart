@@ -1,5 +1,7 @@
+import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class SecureNotification {
   final String id;
@@ -17,126 +19,264 @@ class SecureNotification {
     required this.date,
     this.isRead = false,
   });
+
+  factory SecureNotification.fromMap(Map<String, dynamic> row) {
+    final category = (row['notificationType'] ?? 'General').toString();
+    final message = (row['message'] ?? '').toString();
+    final storedTitle = (row['title'] ?? '').toString().trim();
+
+    return SecureNotification(
+      id: (row['notificationID'] ?? '').toString(),
+      title: storedTitle.isNotEmpty
+          ? storedTitle
+          : _titleFromMessage(category, message),
+      message: message,
+      category: category,
+      date:
+          DateTime.tryParse((row['created_at'] ?? '').toString())?.toLocal() ??
+          DateTime.now(),
+      isRead: row['is_read'] == true,
+    );
+  }
+
+  static String _titleFromMessage(String category, String message) {
+    final lower = message.toLowerCase();
+
+    if (lower.contains('under review')) return 'Report Under Review';
+    if (lower.contains('resolved')) return 'Report Resolved';
+    if (lower.contains('received')) return 'Report Received';
+    if (category.toLowerCase().contains('sos')) return 'SOS Alert Update';
+    if (category.toLowerCase().contains('announcement')) {
+      return 'Campus Safety Announcement';
+    }
+    return 'Notification';
+  }
 }
 
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
 
   @override
-  State<NotificationsScreen> createState() =>
-      _NotificationsScreenState();
+  State<NotificationsScreen> createState() => _NotificationsScreenState();
 }
 
-class _NotificationsScreenState
-    extends State<NotificationsScreen> {
-
+class _NotificationsScreenState extends State<NotificationsScreen> {
   static const Color teal = Color(0xFF168F89);
   static const Color navy = Color(0xFF173B39);
-  static const Color gold = Color(0xFFDDAA24);
+  static const Color blue = Color(0xFF2563EB);
+  static const Color red = Color(0xFFDC2626);
+  static const Color green = Color(0xFF15803D);
+  static const Color amber = Color(0xFFD97706);
+
+  final SupabaseClient _db = Supabase.instance.client;
+  StreamSubscription<List<Map<String, dynamic>>>? _notificationSubscription;
 
   String selectedFilter = 'All';
+  bool _isLoading = true;
+  String? _loadError;
+  List<SecureNotification> notifications = [];
 
-  final List<SecureNotification> notifications = [
-    SecureNotification(
-      id: 'N01',
-      title: 'Report Under Review',
-      message:
-          'Your incident report SU-2026-001 is now under review by OSEM.',
-      category: 'Reports',
-      date: DateTime(2026, 12, 11, 10, 30),
-      isRead: false,
-    ),
-    SecureNotification(
-      id: 'N02',
-      title: 'SOS Alert Update',
-      message:
-          'Your emergency alert has been received. OSEM can review your emergency case.',
-      category: 'SOS',
-      date: DateTime(2026, 12, 11, 9, 15),
-      isRead: false,
-    ),
-    SecureNotification(
-      id: 'N03',
-      title: 'Report Resolved',
-      message:
-          'Your incident report SU-2025-002 has been successfully resolved.',
-      category: 'Reports',
-      date: DateTime(2026, 12, 10, 14, 0),
-      isRead: true,
-    ),
-    SecureNotification(
-      id: 'N04',
-      title: 'Campus Safety Announcement',
-      message:
-          'Please remain alert and report suspicious activities around campus.',
-      category: 'Announcement',
-      date: DateTime(2026, 12, 10, 11, 0),
-      isRead: true,
-    ),
-    SecureNotification(
-      id: 'N05',
-      title: 'Report Received',
-      message:
-          'OSEM has received your submitted incident report.',
-      category: 'Reports',
-      date: DateTime(2026, 12, 9, 16, 30),
-      isRead: true,
-    ),
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _loadNotifications();
+  }
+
+  // Subscribe to the student's own notification rows. The stream first emits
+  // the current rows, then emits updated rows whenever Realtime sends a change.
+  Future<void> _loadNotifications() async {
+    if (!mounted) return;
+
+    await _notificationSubscription?.cancel();
+
+    setState(() {
+      _isLoading = true;
+      _loadError = null;
+    });
+
+    try {
+      final user = _db.auth.currentUser;
+      if (user == null) {
+        throw Exception('Please log in to view your notifications.');
+      }
+
+      final notificationStream = _db
+          .from('Notification')
+          .stream(primaryKey: ['notificationID'])
+          .eq('user_id', user.id)
+          .order('created_at', ascending: false);
+
+      _notificationSubscription = notificationStream.listen(
+        (rows) {
+          final loaded = rows
+              .map(
+                (row) =>
+                    SecureNotification.fromMap(Map<String, dynamic>.from(row)),
+              )
+              .toList();
+
+          if (!mounted) return;
+          setState(() {
+            notifications = loaded;
+            _isLoading = false;
+            _loadError = null;
+          });
+        },
+        onError: (Object error) {
+          if (!mounted) return;
+          setState(() {
+            _loadError = error.toString();
+            _isLoading = false;
+          });
+        },
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadError = error.toString();
+        _isLoading = false;
+      });
+    }
+  }
+
+  // Manual pull-to-refresh remains available as a fallback. Realtime continues
+  // listening while this one-off snapshot refreshes the displayed list.
+  Future<void> _refreshNotifications() async {
+    final user = _db.auth.currentUser;
+    if (user == null) {
+      _showError('Please log in to view your notifications.');
+      return;
+    }
+
+    try {
+      final rows = await _db
+          .from('Notification')
+          .select(
+            'notificationID, user_id, title, message, notificationType, created_at, is_read',
+          )
+          .eq('user_id', user.id)
+          .order('created_at', ascending: false);
+
+      final loaded = rows
+          .map(
+            (row) => SecureNotification.fromMap(Map<String, dynamic>.from(row)),
+          )
+          .toList();
+
+      if (!mounted) return;
+      setState(() {
+        notifications = loaded;
+      });
+    } catch (error) {
+      _showError('Could not refresh notifications: $error');
+    }
+  }
+
+  @override
+  void dispose() {
+    _notificationSubscription?.cancel();
+    super.dispose();
+  }
 
   List<SecureNotification> get filteredNotifications {
     final result = notifications.where((notification) {
-      if (selectedFilter == 'Unread') {
-        return !notification.isRead;
-      }
-
-      if (selectedFilter == 'Read') {
-        return notification.isRead;
-      }
-
+      if (selectedFilter == 'Unread') return !notification.isRead;
+      if (selectedFilter == 'Read') return notification.isRead;
       return true;
     }).toList();
 
     result.sort((a, b) => b.date.compareTo(a.date));
-
     return result;
   }
 
   int get unreadCount =>
-      notifications.where((n) => !n.isRead).length;
+      notifications.where((notification) => !notification.isRead).length;
 
-  void markAllAsRead() {
-    setState(() {
-      for (final notification in notifications) {
+  Future<void> markAllAsRead() async {
+    final user = _db.auth.currentUser;
+    if (user == null || unreadCount == 0) return;
+
+    try {
+      await _db
+          .from('Notification')
+          .update({'is_read': true})
+          .eq('user_id', user.id)
+          .eq('is_read', false);
+
+      if (!mounted) return;
+      setState(() {
+        for (final notification in notifications) {
+          notification.isRead = true;
+        }
+      });
+    } catch (error) {
+      _showError('Could not update notifications: $error');
+    }
+  }
+
+  Future<void> markAsRead(SecureNotification notification) async {
+    if (notification.isRead) return;
+
+    final user = _db.auth.currentUser;
+    if (user == null) return;
+
+    try {
+      await _db
+          .from('Notification')
+          .update({'is_read': true})
+          .eq('notificationID', notification.id)
+          .eq('user_id', user.id);
+
+      if (!mounted) return;
+      setState(() {
         notification.isRead = true;
-      }
-    });
+      });
+    } catch (error) {
+      _showError('Could not mark this notification as read: $error');
+    }
   }
 
-  void markAsRead(SecureNotification notification) {
+  Future<void> deleteNotification(SecureNotification notification) async {
+    final user = _db.auth.currentUser;
+    if (user == null) return;
+
     setState(() {
-      notification.isRead = true;
+      notifications.removeWhere((item) => item.id == notification.id);
     });
+
+    try {
+      await _db
+          .from('Notification')
+          .delete()
+          .eq('notificationID', notification.id)
+          .eq('user_id', user.id);
+    } catch (error) {
+      await _loadNotifications();
+      _showError('Could not delete notification: $error');
+    }
   }
 
-  void deleteNotification(SecureNotification notification) {
-    setState(() {
-      notifications.remove(notification);
-    });
-
+  void _showError(String message) {
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Notification deleted'),
-        duration: Duration(seconds: 2),
-      ),
+      SnackBar(content: Text(message), duration: const Duration(seconds: 3)),
     );
   }
 
   String formatDate(DateTime date) {
     const months = [
-      'Jan', 'Feb', 'Mar', 'Apr',
-      'May', 'Jun', 'Jul', 'Aug',
-      'Sep', 'Oct', 'Nov', 'Dec',
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
     ];
 
     final hour = date.hour % 12 == 0 ? 12 : date.hour % 12;
@@ -147,38 +287,45 @@ class _NotificationsScreenState
         '${date.year} · $hour:$minute $period';
   }
 
+  Color notificationColor(SecureNotification notification) {
+    final category = notification.category.toLowerCase();
+    final title = notification.title.toLowerCase();
 
-IconData notificationIcon(SecureNotification notification) {
-  switch (notification.category) {
-    case 'Reports':
-      if (notification.title.toLowerCase().contains('resolved')) {
-        return Icons.task_alt_rounded;
-      }
-      return Icons.description_outlined;
-
-    case 'SOS':
-      return Icons.emergency_rounded;
-
-    case 'Announcement':
-      return Icons.campaign_rounded;
-
-    default:
-      return Icons.notifications_outlined;
-  }
-}
-
-
-  Color notificationColor(String category) {
-    switch (category) {
-      case 'Reports':
-        return teal;
-      case 'SOS':
-        return const Color(0xFFD34A4A);
-      case 'Announcement':
-        return const Color(0xFFD68B22);
-      default:
-        return Colors.grey;
+    if (category.contains('sos') ||
+        title.contains('sos') ||
+        title.contains('emergency')) {
+      return red;
     }
+    if (category.contains('announcement') || title.contains('announcement')) {
+      return amber;
+    }
+    if (title.contains('resolved')) return green;
+    if (title.contains('review')) return blue;
+    if (category.contains('report') || title.contains('report')) {
+      return teal;
+    }
+    return const Color(0xFF64748B);
+  }
+
+  IconData notificationIcon(SecureNotification notification) {
+    final category = notification.category.toLowerCase();
+    final title = notification.title.toLowerCase();
+
+    if (category.contains('sos') ||
+        title.contains('sos') ||
+        title.contains('emergency')) {
+      return Icons.emergency_rounded;
+    }
+    if (category.contains('announcement') || title.contains('announcement')) {
+      return Icons.campaign_rounded;
+    }
+    if (title.contains('resolved')) return Icons.task_alt_rounded;
+    if (title.contains('review')) return Icons.fact_check_rounded;
+    if (title.contains('received')) return Icons.mark_email_read_rounded;
+    if (category.contains('report') || title.contains('report')) {
+      return Icons.description_outlined;
+    }
+    return Icons.notifications_active_outlined;
   }
 
   @override
@@ -193,10 +340,7 @@ IconData notificationIcon(SecureNotification notification) {
         elevation: 0,
         title: const Text(
           'Notifications',
-          style: TextStyle(
-            fontSize: 19,
-            fontWeight: FontWeight.bold,
-          ),
+          style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
         ),
         actions: [
           if (unreadCount > 0)
@@ -213,28 +357,30 @@ IconData notificationIcon(SecureNotification notification) {
             ),
         ],
       ),
-
       body: Column(
         children: [
           _buildSummary(),
-
           _buildFilters(),
-
           Expanded(
-            child: visible.isEmpty
+            child: _isLoading
+                ? const Center(child: CircularProgressIndicator(color: teal))
+                : _loadError != null
+                ? _buildErrorState()
+                : visible.isEmpty
                 ? _buildEmptyState()
-                : ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(
-                      17, 10, 17, 25,
+                : RefreshIndicator(
+                    onRefresh: _refreshNotifications,
+                    color: teal,
+                    child: ListView.separated(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.fromLTRB(17, 10, 17, 25),
+                      itemCount: visible.length,
+                      separatorBuilder: (_, index) =>
+                          const SizedBox(height: 11),
+                      itemBuilder: (context, index) {
+                        return _buildNotificationCard(visible[index]);
+                      },
                     ),
-                    itemCount: visible.length,
-                    separatorBuilder: (_, index) =>
-                        const SizedBox(height: 11),
-                    itemBuilder: (context, index) {
-                      return _buildNotificationCard(
-                        visible[index],
-                      );
-                    },
                   ),
           ),
         ],
@@ -253,9 +399,9 @@ IconData notificationIcon(SecureNotification notification) {
         children: [
           _summaryCard('All', total, teal),
           const SizedBox(width: 9),
-          _summaryCard('Unread', unread, gold),
+          _summaryCard('Unread', unread, amber),
           const SizedBox(width: 9),
-          _summaryCard('Read', read, const Color(0xFF687A94)),
+          _summaryCard('Read', read, const Color(0xFF64748B)),
         ],
       ),
     );
@@ -268,6 +414,7 @@ IconData notificationIcon(SecureNotification notification) {
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(13),
+          border: Border.all(color: color.withValues(alpha: 0.16)),
         ),
         child: Column(
           children: [
@@ -282,10 +429,7 @@ IconData notificationIcon(SecureNotification notification) {
             const SizedBox(height: 3),
             Text(
               title,
-              style: const TextStyle(
-                color: Colors.black54,
-                fontSize: 11,
-              ),
+              style: const TextStyle(color: Colors.black54, fontSize: 11),
             ),
           ],
         ),
@@ -320,9 +464,7 @@ IconData notificationIcon(SecureNotification notification) {
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
               ),
-              side: BorderSide(
-                color: selected ? teal : Colors.grey.shade300,
-              ),
+              side: BorderSide(color: selected ? teal : Colors.grey.shade300),
             ),
           );
         }).toList(),
@@ -330,47 +472,40 @@ IconData notificationIcon(SecureNotification notification) {
     );
   }
 
-  Widget _buildNotificationCard(
-    SecureNotification notification,
-  ) {
-    final color = notificationColor(notification.category);
+  Widget _buildNotificationCard(SecureNotification notification) {
+    final color = notificationColor(notification);
+    final tint = color.withValues(alpha: notification.isRead ? 0.055 : 0.12);
 
     return Dismissible(
       key: ValueKey(notification.id),
       direction: DismissDirection.endToStart,
-      onDismissed: (_) {
-        deleteNotification(notification);
-      },
+      onDismissed: (_) => deleteNotification(notification),
       background: Container(
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.only(right: 22),
         decoration: BoxDecoration(
-          color: Colors.red,
+          color: red,
           borderRadius: BorderRadius.circular(15),
         ),
-        child: const Icon(
-          Icons.delete_outline,
-          color: Colors.white,
-          size: 25,
-        ),
+        child: const Icon(Icons.delete_outline, color: Colors.white, size: 25),
       ),
       child: InkWell(
-        onTap: () {
-          markAsRead(notification);
+        onTap: () async {
+          await markAsRead(notification);
+          if (!mounted) return;
           _showNotificationDetails(notification);
         },
         borderRadius: BorderRadius.circular(15),
         child: Container(
           padding: const EdgeInsets.all(15),
           decoration: BoxDecoration(
-            color: notification.isRead
-                ? Colors.white
-                : const Color(0xFFF0FAF8),
+            color: notification.isRead ? Colors.white : tint,
             borderRadius: BorderRadius.circular(15),
             border: Border.all(
               color: notification.isRead
-                  ? Colors.grey.shade200
-                  : const Color(0xFFB9DFD9),
+                  ? color.withValues(alpha: 0.20)
+                  : color.withValues(alpha: 0.55),
+              width: notification.isRead ? 1 : 1.3,
             ),
           ),
           child: Row(
@@ -380,7 +515,7 @@ IconData notificationIcon(SecureNotification notification) {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.12),
+                  color: color.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(13),
                 ),
                 child: Icon(
@@ -389,9 +524,7 @@ IconData notificationIcon(SecureNotification notification) {
                   size: 23,
                 ),
               ),
-
               const SizedBox(width: 12),
-
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -410,35 +543,52 @@ IconData notificationIcon(SecureNotification notification) {
                         ),
                         if (!notification.isRead)
                           Container(
-                            width: 8,
-                            height: 8,
-                            decoration: const BoxDecoration(
-                              color: teal,
+                            width: 9,
+                            height: 9,
+                            decoration: BoxDecoration(
+                              color: color,
                               shape: BoxShape.circle,
                             ),
                           ),
                       ],
                     ),
-
                     const SizedBox(height: 6),
-
                     Text(
                       notification.message,
                       style: const TextStyle(
-                        color: Colors.black54,
+                        color: Colors.black87,
                         fontSize: 11,
                         height: 1.5,
                       ),
                     ),
-
                     const SizedBox(height: 9),
-
-                    Text(
-                      formatDate(notification.date),
-                      style: const TextStyle(
-                        color: Colors.grey,
-                        fontSize: 10,
-                      ),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.access_time_rounded,
+                          size: 12,
+                          color: color.withValues(alpha: 0.85),
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          formatDate(notification.date),
+                          style: const TextStyle(
+                            color: Colors.black54,
+                            fontSize: 10,
+                          ),
+                        ),
+                        const Spacer(),
+                        if (!notification.isRead)
+                          Text(
+                            'UNREAD',
+                            style: TextStyle(
+                              color: color,
+                              fontSize: 9,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 0.5,
+                            ),
+                          ),
+                      ],
                     ),
                   ],
                 ),
@@ -450,9 +600,9 @@ IconData notificationIcon(SecureNotification notification) {
     );
   }
 
-  void _showNotificationDetails(
-    SecureNotification notification,
-  ) {
+  void _showNotificationDetails(SecureNotification notification) {
+    final color = notificationColor(notification);
+
     showDialog(
       context: context,
       builder: (dialogContext) {
@@ -460,11 +610,7 @@ IconData notificationIcon(SecureNotification notification) {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
           ),
-          icon: Icon(
-  notificationIcon(notification),
-  color: notificationColor(notification.category),
-  size: 35,
-),
+          icon: Icon(notificationIcon(notification), color: color, size: 35),
           title: Text(
             notification.title,
             style: const TextStyle(
@@ -477,22 +623,58 @@ IconData notificationIcon(SecureNotification notification) {
           content: Text(
             notification.message,
             textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 13,
-              height: 1.6,
-            ),
+            style: const TextStyle(fontSize: 13, height: 1.6),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
-              child: const Text(
-                'Close',
-                style: TextStyle(color: teal),
-              ),
+              child: const Text('Close', style: TextStyle(color: teal)),
             ),
           ],
         );
       },
+    );
+  }
+
+  Widget _buildErrorState() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.cloud_off_outlined,
+              size: 55,
+              color: Colors.grey.shade500,
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Could not load notifications',
+              style: TextStyle(
+                color: navy,
+                fontWeight: FontWeight.bold,
+                fontSize: 16,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _loadError ?? 'Please try again.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.black54, fontSize: 11),
+            ),
+            const SizedBox(height: 14),
+            ElevatedButton(
+              onPressed: _loadNotifications,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: teal,
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Try again'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -508,7 +690,7 @@ IconData notificationIcon(SecureNotification notification) {
           ),
           const SizedBox(height: 14),
           const Text(
-            'No notifications found',
+            'No notifications yet',
             style: TextStyle(
               color: navy,
               fontWeight: FontWeight.bold,
@@ -517,11 +699,8 @@ IconData notificationIcon(SecureNotification notification) {
           ),
           const SizedBox(height: 6),
           const Text(
-            'You are all caught up!',
-            style: TextStyle(
-              color: Colors.black54,
-              fontSize: 12,
-            ),
+            'Updates about your reports will appear here.',
+            style: TextStyle(color: Colors.black54, fontSize: 12),
           ),
         ],
       ),

@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -7,11 +6,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'core/app_colors.dart';
 import 'core/app_routes.dart';
 
-// Your existing modules
+// Existing modules
 import 'modules/dashboard/home_screen.dart';
 import 'modules/sos/sos_screen.dart';
 import 'modules/reports/my_reports.dart';
 import 'modules/notifications/notifications_screen.dart';
+import 'modules/announcements/announcements_screen.dart';
 
 // Person 1's authentication
 import 'screens/auth/welcome.dart';
@@ -25,28 +25,21 @@ import 'screens/profile/profile_settings_screen.dart';
 import 'services/auth_service.dart';
 import 'widgets/app_lock.dart';
 
-// Supabase configuration
-const String _supabaseUrl =
-    String.fromEnvironment('SUPABASE_URL');
-
-const String _supabasePublishableKey =
-    String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
+const String _supabaseUrl = String.fromEnvironment('SUPABASE_URL');
+const String _supabasePublishableKey = String.fromEnvironment(
+  'SUPABASE_PUBLISHABLE_KEY',
+);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  await SystemChrome.setPreferredOrientations([
-    DeviceOrientation.portraitUp,
-  ]);
+  await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
 
-  // Check Supabase configuration
-  if (_supabaseUrl.isEmpty ||
-      _supabasePublishableKey.isEmpty) {
+  if (_supabaseUrl.isEmpty || _supabasePublishableKey.isEmpty) {
     runApp(const MissingConfigApp());
     return;
   }
 
-  // Initialize Supabase
   await Supabase.initialize(
     url: _supabaseUrl,
     publishableKey: _supabasePublishableKey,
@@ -55,9 +48,7 @@ Future<void> main() async {
     ),
   );
 
-  // Listen for authentication and password recovery events
   AuthService.instance.startListening();
-
   runApp(const SecureUApp());
 }
 
@@ -92,20 +83,13 @@ class SecureUApp extends StatelessWidget {
     return MaterialApp(
       title: 'SecureU',
       debugShowCheckedModeBanner: false,
-
       theme: ThemeData(
         useMaterial3: true,
         fontFamily: 'Roboto',
         scaffoldBackgroundColor: AppColors.background,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: AppColors.teal,
-        ),
+        colorScheme: ColorScheme.fromSeed(seedColor: AppColors.teal),
       ),
-
-      // Start with Person 1's welcome and onboarding.
       home: const WelcomeScreen(),
-
-      // Protect the app and close the keyboard when tapping outside fields.
       builder: (context, child) {
         final media = MediaQuery.of(context);
 
@@ -125,49 +109,25 @@ class SecureUApp extends StatelessWidget {
           ),
         );
       },
-
-      // Combined application navigation
       routes: {
-        // Dashboard
-        AppRoutes.dashboard: (context) =>
-            const HomeScreen(),
-
-        // Reports
-        AppRoutes.myReports: (context) =>
-            const MyReportsScreen(),
-
-        AppRoutes.reportDetails: (context) =>
-            const PlaceholderScreen(
-              title: 'Report Details',
-              description: 'View your incident report information.',
-              icon: Icons.article_outlined,
-            ),
-
-        // Emergency SOS
-        AppRoutes.sos: (context) =>
-            const SosScreen(),
-
-        // Notifications
-        AppRoutes.notifications: (context) =>
-            const NotificationsScreen(),
-
-        // Authentication
-        AppRoutes.login: (context) =>
-            const LoginScreen(),
-
-        // Incident reporting
-        AppRoutes.incidentReporting: (context) =>
-            const IncidentFormScreen(),
-
-        // Profile and settings
-        AppRoutes.profile: (context) =>
-            const ProfileSettingsScreen(),
+        AppRoutes.dashboard: (context) => const HomeScreen(),
+        AppRoutes.myReports: (context) => const MyReportsScreen(),
+        AppRoutes.reportDetails: (context) => const PlaceholderScreen(
+          title: 'Report Details',
+          description: 'View your incident report information.',
+          icon: Icons.article_outlined,
+        ),
+        AppRoutes.sos: (context) => const SosScreen(),
+        AppRoutes.notifications: (context) => const NotificationsScreen(),
+        AppRoutes.announcements: (context) => const AnnouncementsScreen(),
+        AppRoutes.login: (context) => const LoginScreen(),
+        AppRoutes.incidentReporting: (context) => const IncidentFormScreen(),
+        AppRoutes.profile: (context) => const ProfileSettingsScreen(),
       },
     );
   }
 }
 
-// Temporary screen for modules not yet fully connected.
 class PlaceholderScreen extends StatelessWidget {
   const PlaceholderScreen({
     super.key,
@@ -194,11 +154,7 @@ class PlaceholderScreen extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(
-                icon,
-                size: 75,
-                color: AppColors.teal,
-              ),
+              Icon(icon, size: 75, color: AppColors.teal),
               const SizedBox(height: 20),
               Text(
                 title,
@@ -212,10 +168,7 @@ class PlaceholderScreen extends StatelessWidget {
               Text(
                 description,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 14,
-                  color: Colors.black54,
-                ),
+                style: const TextStyle(fontSize: 14, color: Colors.black54),
               ),
               const SizedBox(height: 25),
               ElevatedButton(

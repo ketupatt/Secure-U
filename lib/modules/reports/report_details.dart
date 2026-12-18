@@ -1,15 +1,151 @@
-
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'incident_report.dart';
 
-class ReportDetailsScreen extends StatelessWidget {
-  const ReportDetailsScreen({
-    super.key,
-    required this.report,
-  });
+class ReportDetailsScreen extends StatefulWidget {
+  const ReportDetailsScreen({super.key, required this.report});
 
   final IncidentReport report;
+
+  @override
+  State<ReportDetailsScreen> createState() => _ReportDetailsScreenState();
+}
+
+class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
+  late Future<List<_EvidenceAttachment>> _evidenceFuture;
+
+  static const String _evidenceBucket = 'incident-evidence';
+  static const int _signedUrlLifetimeSeconds = 15 * 60;
+
+  @override
+  void initState() {
+    super.initState();
+    _evidenceFuture = _loadEvidence();
+  }
+
+  @override
+  void didUpdateWidget(covariant ReportDetailsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.report.caseId != widget.report.caseId) {
+      _evidenceFuture = _loadEvidence();
+    }
+  }
+
+  Future<void> _reloadEvidence() async {
+    setState(() {
+      _evidenceFuture = _loadEvidence();
+    });
+  }
+
+  Future<List<_EvidenceAttachment>> _loadEvidence() async {
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+
+    if (user == null) {
+      throw StateError('Please sign in to view report evidence.');
+    }
+
+    // Resolve the database UUID from the human-readable case ID.
+    // This avoids changing the existing My Reports model or navigation.
+    final reportRow = await client
+        .from('incident_reports')
+        .select('id')
+        .eq('case_id', widget.report.caseId)
+        .eq('user_id', user.id)
+        .maybeSingle();
+
+    if (reportRow == null) {
+      throw StateError(
+        'This report could not be found, or you do not have permission to view it.',
+      );
+    }
+
+    final reportUuid = reportRow['id'] as String;
+
+    final rows = await client
+        .from('incident_evidence')
+        .select('file_name, kind, storage_path, size_bytes')
+        .eq('report_id', reportUuid);
+
+    final evidence = <_EvidenceAttachment>[];
+
+    for (final row in rows) {
+      final storagePath = row['storage_path'] as String;
+      final signedUrl = await client.storage
+          .from(_evidenceBucket)
+          .createSignedUrl(storagePath, _signedUrlLifetimeSeconds);
+
+      evidence.add(
+        _EvidenceAttachment(
+          fileName: row['file_name'] as String,
+          kind: (row['kind'] as String?) ?? 'file',
+          storagePath: storagePath,
+          sizeBytes: (row['size_bytes'] as num?)?.toInt() ?? 0,
+          signedUrl: signedUrl,
+        ),
+      );
+    }
+
+    return evidence;
+  }
+
+  Future<void> _openEvidence(_EvidenceAttachment item) async {
+    try {
+      // Generate a fresh URL when opening, so an older preview URL
+      // expiring does not prevent the user from opening the attachment.
+      final freshUrl = await Supabase.instance.client.storage
+          .from(_evidenceBucket)
+          .createSignedUrl(item.storagePath, _signedUrlLifetimeSeconds);
+
+      final opened = await launchUrl(
+        Uri.parse(freshUrl),
+        mode: LaunchMode.externalApplication,
+      );
+
+      if (!opened && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not open this attachment. Please try again.'),
+          ),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not access this attachment. Please try again.',
+            ),
+          ),
+        );
+      }
+    }
+  }
+
+  bool _isImage(_EvidenceAttachment item) {
+    final name = item.fileName.toLowerCase();
+    return item.kind.toLowerCase() == 'photo' ||
+        name.endsWith('.jpg') ||
+        name.endsWith('.jpeg') ||
+        name.endsWith('.png') ||
+        name.endsWith('.webp') ||
+        name.endsWith('.gif') ||
+        name.endsWith('.heic');
+  }
+
+  bool _isPdf(_EvidenceAttachment item) {
+    return item.fileName.toLowerCase().endsWith('.pdf');
+  }
+
+  String _formatFileSize(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) {
+      return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    }
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
 
   static const Color navy = Color(0xFF173B39);
   static const Color teal = Color(0xFF168F89);
@@ -18,7 +154,7 @@ class ReportDetailsScreen extends StatelessWidget {
   // CURRENT CASE PROGRESS
 
   int get progressIndex {
-    switch (report.status) {
+    switch (widget.report.status) {
       case 'Under Review':
         return 1;
       case 'In Progress':
@@ -33,7 +169,7 @@ class ReportDetailsScreen extends StatelessWidget {
   }
 
   Color get currentStatusColor {
-    switch (report.status) {
+    switch (widget.report.status) {
       case 'Resolved':
         return const Color(0xFF1687C9);
       case 'In Progress':
@@ -49,9 +185,18 @@ class ReportDetailsScreen extends StatelessWidget {
 
   String formatDate(DateTime date) {
     const months = [
-      'January', 'February', 'March', 'April',
-      'May', 'June', 'July', 'August',
-      'September', 'October', 'November', 'December',
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
     ];
 
     final hour = date.hour % 12 == 0 ? 12 : date.hour % 12;
@@ -73,10 +218,7 @@ class ReportDetailsScreen extends StatelessWidget {
         elevation: 0,
         title: const Text(
           'Report Details',
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            fontSize: 19,
-          ),
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 19),
         ),
       ),
 
@@ -85,15 +227,11 @@ class ReportDetailsScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-
             _buildCaseHeader(),
 
             const SizedBox(height: 25),
 
-            _sectionTitle(
-              'Incident Information',
-              Icons.description_outlined,
-            ),
+            _sectionTitle('Incident Information', Icons.description_outlined),
 
             const SizedBox(height: 12),
 
@@ -101,10 +239,7 @@ class ReportDetailsScreen extends StatelessWidget {
 
             const SizedBox(height: 25),
 
-            _sectionTitle(
-              'Incident Description',
-              Icons.article_outlined,
-            ),
+            _sectionTitle('Incident Description', Icons.article_outlined),
 
             const SizedBox(height: 12),
 
@@ -112,10 +247,7 @@ class ReportDetailsScreen extends StatelessWidget {
 
             const SizedBox(height: 25),
 
-            _sectionTitle(
-              'Evidence Submitted',
-              Icons.attach_file,
-            ),
+            _sectionTitle('Evidence Submitted', Icons.attach_file),
 
             const SizedBox(height: 12),
 
@@ -123,10 +255,7 @@ class ReportDetailsScreen extends StatelessWidget {
 
             const SizedBox(height: 25),
 
-            _sectionTitle(
-              'Case Progress',
-              Icons.timeline,
-            ),
+            _sectionTitle('Case Progress', Icons.timeline),
 
             const SizedBox(height: 12),
 
@@ -149,10 +278,7 @@ class ReportDetailsScreen extends StatelessWidget {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
-          colors: [
-            Color(0xFF209D96),
-            Color(0xFF086C67),
-          ],
+          colors: [Color(0xFF209D96), Color(0xFF086C67)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -174,7 +300,7 @@ class ReportDetailsScreen extends StatelessWidget {
           const SizedBox(height: 10),
 
           Text(
-            report.caseId,
+            widget.report.caseId,
             style: const TextStyle(
               color: Colors.white,
               fontSize: 23,
@@ -185,10 +311,7 @@ class ReportDetailsScreen extends StatelessWidget {
           const SizedBox(height: 16),
 
           Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: 8,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
               color: Colors.white.withValues(alpha: 0.17),
               borderRadius: BorderRadius.circular(20),
@@ -206,7 +329,7 @@ class ReportDetailsScreen extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  report.status,
+                  widget.report.status,
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 12,
@@ -226,11 +349,7 @@ class ReportDetailsScreen extends StatelessWidget {
   Widget _sectionTitle(String title, IconData icon) {
     return Row(
       children: [
-        Icon(
-          icon,
-          color: teal,
-          size: 21,
-        ),
+        Icon(icon, color: teal, size: 21),
         const SizedBox(width: 9),
         Text(
           title,
@@ -253,11 +372,11 @@ class ReportDetailsScreen extends StatelessWidget {
       decoration: _cardDecoration(),
       child: Column(
         children: [
-          _infoRow('Report Title', report.title),
-          _infoRow('Category', report.category),
-          _infoRow('Location', report.location),
-          _infoRow('Date & Time', formatDate(report.date)),
-          _infoRow('Case ID', report.caseId),
+          _infoRow('Report Title', widget.report.title),
+          _infoRow('Category', widget.report.category),
+          _infoRow('Location', widget.report.location),
+          _infoRow('Date & Time', formatDate(widget.report.date)),
+          _infoRow('Case ID', widget.report.caseId),
         ],
       ),
     );
@@ -273,10 +392,7 @@ class ReportDetailsScreen extends StatelessWidget {
             width: 100,
             child: Text(
               label,
-              style: const TextStyle(
-                color: Colors.black54,
-                fontSize: 12,
-              ),
+              style: const TextStyle(color: Colors.black54, fontSize: 12),
             ),
           ),
 
@@ -305,7 +421,7 @@ class ReportDetailsScreen extends StatelessWidget {
       padding: const EdgeInsets.all(17),
       decoration: _cardDecoration(),
       child: Text(
-        report.description,
+        widget.report.description,
         style: const TextStyle(
           color: Color(0xFF455B59),
           fontSize: 13,
@@ -318,95 +434,253 @@ class ReportDetailsScreen extends StatelessWidget {
   // EVIDENCE SECTION
 
   Widget _buildEvidence() {
-    if (report.evidenceUrls.isEmpty) {
-      return Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(22),
-        decoration: _cardDecoration(),
-        child: Column(
-          children: [
-            Container(
-              width: 55,
-              height: 55,
-              decoration: BoxDecoration(
-                color: const Color(0xFFE2F3F0),
-                borderRadius: BorderRadius.circular(15),
-              ),
-              child: const Icon(
-                Icons.cloud_upload_outlined,
-                color: teal,
-                size: 29,
-              ),
+    return FutureBuilder<List<_EvidenceAttachment>>(
+      future: _evidenceFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(24),
+            decoration: _cardDecoration(),
+            child: const Column(
+              children: [
+                SizedBox(
+                  width: 25,
+                  height: 25,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.5,
+                    color: teal,
+                  ),
+                ),
+                SizedBox(height: 12),
+                Text(
+                  'Loading evidence...',
+                  style: TextStyle(color: Colors.black54, fontSize: 12),
+                ),
+              ],
             ),
+          );
+        }
 
-            const SizedBox(height: 12),
-
-            const Text(
-              'No Evidence Attached',
-              style: TextStyle(
-                color: navy,
-                fontWeight: FontWeight.bold,
-                fontSize: 14,
-              ),
+        if (snapshot.hasError) {
+          return Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(18),
+            decoration: _cardDecoration(),
+            child: Column(
+              children: [
+                const Icon(
+                  Icons.cloud_off_outlined,
+                  color: Colors.redAccent,
+                  size: 30,
+                ),
+                const SizedBox(height: 9),
+                const Text(
+                  'Could not load evidence',
+                  style: TextStyle(
+                    color: navy,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Please check your connection and access permissions.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.black54, fontSize: 11),
+                ),
+                const SizedBox(height: 10),
+                TextButton.icon(
+                  onPressed: _reloadEvidence,
+                  icon: const Icon(Icons.refresh, size: 17),
+                  label: const Text('Try again'),
+                ),
+              ],
             ),
+          );
+        }
 
-            const SizedBox(height: 6),
+        final evidence = snapshot.data ?? const <_EvidenceAttachment>[];
 
-            const Text(
-              'No evidence files are available for this report.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: Colors.black54,
-                fontSize: 11,
-              ),
+        if (evidence.isEmpty) {
+          return Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(22),
+            decoration: _cardDecoration(),
+            child: Column(
+              children: [
+                Container(
+                  width: 55,
+                  height: 55,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE2F3F0),
+                    borderRadius: BorderRadius.circular(15),
+                  ),
+                  child: const Icon(
+                    Icons.cloud_upload_outlined,
+                    color: teal,
+                    size: 29,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'No Evidence Attached',
+                  style: TextStyle(
+                    color: navy,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'No evidence files are available for this report.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.black54, fontSize: 11),
+                ),
+              ],
             ),
-          ],
-        ),
-      );
-    }
+          );
+        }
+
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(14),
+          decoration: _cardDecoration(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${evidence.length} attachment(s)',
+                style: const TextStyle(
+                  color: navy,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 12,
+                ),
+              ),
+              const SizedBox(height: 12),
+              ...evidence.map(_buildEvidenceItem),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildEvidenceItem(_EvidenceAttachment item) {
+    final isImage = _isImage(item);
+    final isPdf = _isPdf(item);
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: _cardDecoration(),
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAF9),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.grey.shade200),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '${report.evidenceUrls.length} attachment(s)',
-            style: const TextStyle(
-              color: navy,
-              fontWeight: FontWeight.w600,
-              fontSize: 12,
-            ),
-          ),
-
-          const SizedBox(height: 12),
-
-          ...report.evidenceUrls.map((url) {
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.insert_drive_file_outlined,
-                    color: teal,
+          if (isImage) ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(9),
+              child: InkWell(
+                onTap: () => _openEvidence(item),
+                child: SizedBox(
+                  width: double.infinity,
+                  height: 190,
+                  child: Image.network(
+                    item.signedUrl,
+                    fit: BoxFit.cover,
+                    loadingBuilder: (context, child, progress) {
+                      if (progress == null) return child;
+                      return const Center(
+                        child: CircularProgressIndicator(
+                          color: teal,
+                          strokeWidth: 2,
+                        ),
+                      );
+                    },
+                    errorBuilder: (context, error, stackTrace) {
+                      return Container(
+                        color: const Color(0xFFEAF2F0),
+                        alignment: Alignment.center,
+                        child: const Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.broken_image_outlined,
+                              color: teal,
+                              size: 34,
+                            ),
+                            SizedBox(height: 6),
+                            Text(
+                              'Preview unavailable',
+                              style: TextStyle(
+                                color: Colors.black54,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      url.split('/').last,
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+          Row(
+            children: [
+              Icon(
+                isImage
+                    ? Icons.image_outlined
+                    : isPdf
+                    ? Icons.picture_as_pdf_outlined
+                    : Icons.insert_drive_file_outlined,
+                color: isPdf ? const Color(0xFFD65B55) : teal,
+                size: 25,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.fileName,
                       style: const TextStyle(
                         color: navy,
                         fontSize: 12,
+                        fontWeight: FontWeight.w600,
                       ),
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 3),
+                    Text(
+                      '${isPdf
+                          ? 'PDF document'
+                          : isImage
+                          ? 'Photo'
+                          : 'File'}'
+                      ' · ${_formatFileSize(item.sizeBytes)}',
+                      style: const TextStyle(
+                        color: Colors.black54,
+                        fontSize: 10,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            );
-          }),
+              IconButton(
+                tooltip: isPdf ? 'Open PDF' : 'Open attachment',
+                onPressed: () => _openEvidence(item),
+                icon: const Icon(Icons.open_in_new, color: teal, size: 20),
+              ),
+            ],
+          ),
         ],
       ),
     );
@@ -446,18 +720,12 @@ class ReportDetailsScreen extends StatelessWidget {
                     width: 27,
                     height: 27,
                     decoration: BoxDecoration(
-                      color: completed
-                          ? teal
-                          : Colors.grey.shade200,
+                      color: completed ? teal : Colors.grey.shade200,
                       shape: BoxShape.circle,
                     ),
                     child: Icon(
-                      completed
-                          ? Icons.check
-                          : Icons.circle_outlined,
-                      color: completed
-                          ? Colors.white
-                          : Colors.grey,
+                      completed ? Icons.check : Icons.circle_outlined,
+                      color: completed ? Colors.white : Colors.grey,
                       size: 15,
                     ),
                   ),
@@ -477,10 +745,7 @@ class ReportDetailsScreen extends StatelessWidget {
 
               Expanded(
                 child: Padding(
-                  padding: const EdgeInsets.only(
-                    top: 3,
-                    bottom: 20,
-                  ),
+                  padding: const EdgeInsets.only(top: 3, bottom: 20),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -526,11 +791,7 @@ class ReportDetailsScreen extends StatelessWidget {
       child: const Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            Icons.info_outline,
-            color: Color(0xFFB78324),
-            size: 20,
-          ),
+          Icon(Icons.info_outline, color: Color(0xFFB78324), size: 20),
 
           SizedBox(width: 10),
 
@@ -557,9 +818,7 @@ class ReportDetailsScreen extends StatelessWidget {
     return BoxDecoration(
       color: Colors.white,
       borderRadius: BorderRadius.circular(16),
-      border: Border.all(
-        color: Colors.grey.shade200,
-      ),
+      border: Border.all(color: Colors.grey.shade200),
       boxShadow: [
         BoxShadow(
           color: Colors.black.withValues(alpha: 0.025),
@@ -569,4 +828,20 @@ class ReportDetailsScreen extends StatelessWidget {
       ],
     );
   }
+}
+
+class _EvidenceAttachment {
+  final String fileName;
+  final String kind;
+  final String storagePath;
+  final int sizeBytes;
+  final String signedUrl;
+
+  const _EvidenceAttachment({
+    required this.fileName,
+    required this.kind,
+    required this.storagePath,
+    required this.sizeBytes,
+    required this.signedUrl,
+  });
 }

@@ -1,8 +1,8 @@
-
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/app_colors.dart';
 
@@ -19,23 +19,21 @@ class _SosScreenState extends State<SosScreen> {
 
   Position? currentPosition;
   String? errorMessage;
+  String? savedSosId;
 
-  static const LatLng campusLocation = LatLng(
-    3.25307,
-    101.73636,
-  );
+  final SupabaseClient _db = Supabase.instance.client;
+
+  static const LatLng campusLocation = LatLng(3.25307, 101.73636);
 
   // GET GPS LOCATION
   Future<Position?> _getCurrentLocation() async {
-    final serviceEnabled =
-        await Geolocator.isLocationServiceEnabled();
+    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
 
     if (!serviceEnabled) {
       throw Exception('Please enable your location service.');
     }
 
-    LocationPermission permission =
-        await Geolocator.checkPermission();
+    LocationPermission permission = await Geolocator.checkPermission();
 
     if (permission == LocationPermission.denied) {
       permission = await Geolocator.requestPermission();
@@ -46,7 +44,7 @@ class _SosScreenState extends State<SosScreen> {
       throw Exception('Location permission was not granted.');
     }
 
-    return await Geolocator.getCurrentPosition(
+    return Geolocator.getCurrentPosition(
       locationSettings: const LocationSettings(
         accuracy: LocationAccuracy.high,
         timeLimit: Duration(seconds: 20),
@@ -54,7 +52,7 @@ class _SosScreenState extends State<SosScreen> {
     );
   }
 
-  // CONFIRM SOS
+  // CAPTURE LOCATION AND SAVE THE SOS ALERT TO SUPABASE
   Future<void> _confirmSos() async {
     setState(() {
       isLoading = true;
@@ -62,12 +60,38 @@ class _SosScreenState extends State<SosScreen> {
     });
 
     try {
+      final user = _db.auth.currentUser;
+      if (user == null) {
+        throw Exception('Please log in before activating SOS.');
+      }
+
       final position = await _getCurrentLocation();
+
+      if (position == null) {
+        throw Exception('Unable to retrieve your current location.');
+      }
+
+      // The database generates sosID and timestamp using their defaults.
+      final row = await _db
+          .from('SOSAlert')
+          .insert({
+            'user_id': user.id,
+            'gpsLocation':
+                '${position.latitude.toStringAsFixed(7)}, '
+                '${position.longitude.toStringAsFixed(7)}',
+            'latitude': position.latitude,
+            'longitude': position.longitude,
+            'accuracy_m': position.accuracy,
+            'status': 'active',
+          })
+          .select('sosID')
+          .single();
 
       if (!mounted) return;
 
       setState(() {
         currentPosition = position;
+        savedSosId = row['sosID']?.toString();
         isActivated = true;
         isLoading = false;
       });
@@ -76,32 +100,60 @@ class _SosScreenState extends State<SosScreen> {
 
       setState(() {
         isLoading = false;
-        errorMessage = e.toString().replaceFirst(
-          'Exception: ',
-          '',
-        );
+        errorMessage = e.toString().replaceFirst('Exception: ', '');
       });
     }
   }
 
-  // CLOSE POP-UP
-  void _cancelSos() {
-    Navigator.of(context).pop();
+  // CLOSE THE DIALOG BEFORE ACTIVATION; AFTER ACTIVATION, CANCEL THE
+  // STUDENT'S OWN ACTIVE ALERT IN THE DATABASE.
+  Future<void> _cancelSos() async {
+    if (!isActivated || savedSosId == null) {
+      Navigator.of(context).pop();
+      return;
+    }
+
+    final user = _db.auth.currentUser;
+    if (user == null) {
+      setState(() {
+        errorMessage = 'Your session has expired. Please log in again.';
+      });
+      return;
+    }
+
+    setState(() {
+      isLoading = true;
+      errorMessage = null;
+    });
+
+    try {
+      await _db
+          .from('SOSAlert')
+          .update({'status': 'cancelled'})
+          .eq('sosID', savedSosId!)
+          .eq('user_id', user.id)
+          .eq('status', 'active');
+
+      if (!mounted) return;
+      Navigator.of(context).pop();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        isLoading = false;
+        errorMessage =
+            'Could not cancel this SOS alert. It may already have been '
+            'acknowledged by OSEM. ${e.toString()}';
+      });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return Dialog(
       backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(
-        horizontal: 24,
-        vertical: 24,
-      ),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(
-          maxWidth: 390,
-          maxHeight: 680,
-        ),
+        constraints: const BoxConstraints(maxWidth: 390, maxHeight: 680),
         child: Container(
           decoration: BoxDecoration(
             color: const Color(0xFF990000),
@@ -131,7 +183,6 @@ class _SosScreenState extends State<SosScreen> {
       mainAxisSize: MainAxisSize.min,
       children: [
         const SizedBox(height: 5),
-
         const Text(
           'SOS Confirmation',
           textAlign: TextAlign.center,
@@ -141,49 +192,34 @@ class _SosScreenState extends State<SosScreen> {
             fontWeight: FontWeight.bold,
           ),
         ),
-
         const SizedBox(height: 12),
-
         const Text(
           'Do you want to activate SOS and share your '
           'location with OSEM?',
           textAlign: TextAlign.center,
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 13,
-            height: 1.5,
-          ),
+          style: TextStyle(color: Colors.white, fontSize: 13, height: 1.5),
         ),
-
         const SizedBox(height: 20),
-
         _buildMap(),
-
         const SizedBox(height: 12),
-
         const Text(
           'Your current location will be requested after confirmation.',
           textAlign: TextAlign.center,
-          style: TextStyle(
-            color: Colors.white70,
-            fontSize: 10,
-          ),
+          style: TextStyle(color: Colors.white70, fontSize: 10),
         ),
-
         if (errorMessage != null) ...[
           const SizedBox(height: 12),
           _buildError(),
         ],
-
         const SizedBox(height: 20),
-
         if (isLoading)
           const Column(
             children: [
               CircularProgressIndicator(color: Colors.white),
               SizedBox(height: 10),
               Text(
-                'Retrieving your location...',
+                'Retrieving location and saving SOS alert...',
+                textAlign: TextAlign.center,
                 style: TextStyle(color: Colors.white),
               ),
             ],
@@ -218,41 +254,27 @@ class _SosScreenState extends State<SosScreen> {
       mainAxisSize: MainAxisSize.min,
       children: [
         const SizedBox(height: 5),
-
-        const Icon(
-          Icons.check_circle,
-          color: Colors.white,
-          size: 42,
-        ),
-
+        const Icon(Icons.check_circle, color: Colors.white, size: 42),
         const SizedBox(height: 10),
-
         const Text(
-          'SOS Activated',
+          'SOS Saved',
           style: TextStyle(
             color: Colors.white,
             fontSize: 23,
             fontWeight: FontWeight.bold,
           ),
         ),
-
         const SizedBox(height: 10),
-
         const Text(
-          'Your emergency location has been captured.',
+          'Your emergency location and SOS alert have been saved '
+          'to SecureU. OSEM can view the alert once its trusted '
+          'monitoring connection is configured.',
           textAlign: TextAlign.center,
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 12,
-          ),
+          style: TextStyle(color: Colors.white, fontSize: 12, height: 1.5),
         ),
-
         const SizedBox(height: 20),
-
         _buildMap(),
-
         const SizedBox(height: 15),
-
         Container(
           width: double.infinity,
           padding: const EdgeInsets.all(12),
@@ -265,65 +287,51 @@ class _SosScreenState extends State<SosScreen> {
             children: [
               const Row(
                 children: [
-                  Icon(
-                    Icons.location_on,
-                    color: AppColors.teal,
-                  ),
+                  Icon(Icons.location_on, color: AppColors.teal),
                   SizedBox(width: 6),
                   Text(
                     'Captured GPS Location',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12,
-                    ),
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
                   ),
                 ],
               ),
-
               const SizedBox(height: 10),
-
               Text(
                 'Latitude: ${currentPosition!.latitude}',
                 style: const TextStyle(fontSize: 10),
               ),
-
               const SizedBox(height: 5),
-
               Text(
                 'Longitude: ${currentPosition!.longitude}',
                 style: const TextStyle(fontSize: 10),
               ),
-
               const SizedBox(height: 5),
-
               Text(
                 'Accuracy: ${currentPosition!.accuracy.toStringAsFixed(1)} metres',
                 style: const TextStyle(fontSize: 10),
               ),
+              if (savedSosId != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'SOS ID: $savedSosId',
+                  style: const TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
             ],
           ),
         ),
-
-        const SizedBox(height: 12),
-
-        const Text(
-          'DEMO MODE: Location is captured on this device. '
-          'OSEM has not been notified because Firebase '
-          'emergency integration is not connected yet.',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            color: Colors.white70,
-            fontSize: 10,
-            height: 1.5,
-          ),
-        ),
-
+        if (errorMessage != null) ...[
+          const SizedBox(height: 12),
+          _buildError(),
+        ],
         const SizedBox(height: 18),
-
         SizedBox(
           width: double.infinity,
           child: _buildButton(
-            'Cancel SOS',
+            isLoading ? 'Cancelling...' : 'Cancel SOS',
             AppColors.darkGreen,
             _cancelSos,
           ),
@@ -336,10 +344,7 @@ class _SosScreenState extends State<SosScreen> {
   Widget _buildMap() {
     final mapCenter = currentPosition == null
         ? campusLocation
-        : LatLng(
-            currentPosition!.latitude,
-            currentPosition!.longitude,
-          );
+        : LatLng(currentPosition!.latitude, currentPosition!.longitude);
 
     return SizedBox(
       height: 190,
@@ -347,14 +352,10 @@ class _SosScreenState extends State<SosScreen> {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(10),
         child: FlutterMap(
-          options: MapOptions(
-            initialCenter: mapCenter,
-            initialZoom: 16,
-          ),
+          options: MapOptions(initialCenter: mapCenter, initialZoom: 16),
           children: [
             TileLayer(
-              urlTemplate:
-                  'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
               userAgentPackageName: 'com.example.secure_u',
             ),
             MarkerLayer(
@@ -388,21 +389,14 @@ class _SosScreenState extends State<SosScreen> {
       ),
       child: Text(
         errorMessage!,
-        style: const TextStyle(
-          color: Colors.red,
-          fontSize: 11,
-        ),
+        style: const TextStyle(color: Colors.red, fontSize: 11),
         textAlign: TextAlign.center,
       ),
     );
   }
 
   // REUSABLE BUTTON
-  Widget _buildButton(
-    String title,
-    Color color,
-    VoidCallback onTap,
-  ) {
+  Widget _buildButton(String title, Color color, VoidCallback onTap) {
     return SizedBox(
       height: 43,
       child: ElevatedButton(
@@ -410,18 +404,15 @@ class _SosScreenState extends State<SosScreen> {
         style: ElevatedButton.styleFrom(
           backgroundColor: color,
           foregroundColor: Colors.white,
+          disabledBackgroundColor: color.withValues(alpha: 0.6),
           elevation: 0,
           padding: const EdgeInsets.symmetric(horizontal: 5),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
-          ),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         ),
         child: Text(
           title,
-          style: const TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.bold,
-          ),
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
         ),
       ),
     );
