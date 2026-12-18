@@ -798,16 +798,16 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(width: 55),
 
                 _navItem(
-                  icon: Icons.person_outline,
-                  label: 'Profile',
-                  onTap: () => Navigator.pushNamed(context, AppRoutes.profile),
-                ),
-
-                _navItem(
                   icon: Icons.notifications_none,
                   label: 'Alerts',
                   onTap: () =>
                       Navigator.pushNamed(context, AppRoutes.notifications),
+                ),
+
+                _navItem(
+                  icon: Icons.person_outline,
+                  label: 'Profile',
+                  onTap: () => Navigator.pushNamed(context, AppRoutes.profile),
                 ),
               ],
             ),
