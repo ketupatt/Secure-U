@@ -83,13 +83,12 @@ class SecureUApp extends StatelessWidget {
     return MaterialApp(
       title: 'SecureU',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        fontFamily: 'Roboto',
-        scaffoldBackgroundColor: AppColors.background,
-        colorScheme: ColorScheme.fromSeed(seedColor: AppColors.teal),
-      ),
+
+      theme: buildAppTheme(),
+
+      // Start with Person 1's welcome and onboarding.
       home: const WelcomeScreen(),
+
       builder: (context, child) {
         final media = MediaQuery.of(context);
 

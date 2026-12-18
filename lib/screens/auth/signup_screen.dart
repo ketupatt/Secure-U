@@ -28,6 +28,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
   int _step = 0; // 0 = Step 1 of 2, 1 = Step 2 of 2
   String _userType = 'student'; // 'student' (Student/Staff tab) or 'public'
+  String _iiumRole = 'student'; // dropdown: 'student' or 'staff'
   bool _hidePassword = true;
   bool _loading = false;
 
@@ -79,12 +80,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
     setState(() => _loading = true);
     try {
       final res = await AuthService.instance.signUp(
-        // The email domain tells students and staff apart.
-        userType: _userType == 'public'
-            ? 'public'
-            : _email.text.trim().toLowerCase().endsWith('@live.iium.edu.my')
-            ? 'student'
-            : 'staff',
+        // 'public', or 'student' / 'staff' from the dropdown.
+        userType: _userType == 'public' ? 'public' : _iiumRole,
         fullName: _name.text,
         idNumber: _userType == 'student' ? _matric.text : '',
         email: _email.text,
@@ -126,6 +123,12 @@ class _SignUpScreenState extends State<SignUpScreen> {
   }
 
   static const double _fieldHeight = 44;
+
+  // One text style for every field so all of them render at the same height.
+  static const TextStyle _inputStyle = TextStyle(
+    fontSize: 14,
+    color: Colors.black,
+  );
 
   OutlineInputBorder _border(Color c, [double w = 1.2]) => OutlineInputBorder(
     borderRadius: BorderRadius.circular(12),
@@ -184,6 +187,29 @@ class _SignUpScreenState extends State<SignUpScreen> {
     );
   }
 
+  Widget _roleDropdown() {
+    return DropdownButtonFormField<String>(
+      initialValue: _iiumRole,
+      isExpanded: true,
+      icon: const Icon(Icons.keyboard_arrow_down, color: AppColors.teal),
+      style: _inputStyle,
+      decoration: _decoration('Select Student or Staff'),
+      itemHeight:
+          null, // let the dropdown shrink to the same height as other fields
+      items: const [
+        DropdownMenuItem(value: 'student', child: Text('Student')),
+        DropdownMenuItem(value: 'staff', child: Text('Staff')),
+      ],
+      onChanged: (v) {
+        if (v == null || v == _iiumRole) return;
+        setState(() {
+          _iiumRole = v;
+          _matric.clear(); // matric number and staff ID are different
+        });
+      },
+    );
+  }
+
   Widget _label(String text) => Padding(
     padding: const EdgeInsets.only(bottom: 8, left: 4),
     child: Text(
@@ -224,7 +250,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
   }
 
   Widget _stepOne() {
-    final isStudent = _userType == 'student';
+    final isStudent = _userType == 'student'; // Student/Staff tab
+    final isStaff = isStudent && _iiumRole == 'staff';
 
     return Form(
       key: _form1,
@@ -232,12 +259,18 @@ class _SignUpScreenState extends State<SignUpScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _typeSelector(),
+          if (isStudent) ...[
+            const SizedBox(height: 18),
+            _label('I am a'),
+            _roleDropdown(),
+          ],
           const SizedBox(height: 18),
           _label('Full Name'),
           TextFormField(
             controller: _name,
             textInputAction: TextInputAction.next,
             textCapitalization: TextCapitalization.words,
+            style: _inputStyle,
             decoration: _decoration('Enter your full name'),
             validator: (v) => (v == null || v.trim().isEmpty)
                 ? 'Full name is required'
@@ -251,8 +284,13 @@ class _SignUpScreenState extends State<SignUpScreen> {
             textInputAction: isStudent
                 ? TextInputAction.next
                 : TextInputAction.done,
+            style: _inputStyle,
             decoration: _decoration(
-              isStudent ? 'example@live.iium.edu.my' : 'Enter your email',
+              isStudent
+                  ? (isStaff
+                        ? 'example@iium.edu.my'
+                        : 'example@live.iium.edu.my')
+                  : 'Enter your email',
             ),
             validator: (v) {
               if (!isStudent) {
@@ -267,20 +305,34 @@ class _SignUpScreenState extends State<SignUpScreen> {
               if (!_iiumEmail.hasMatch(v.trim())) {
                 return 'Use your IIUM email';
               }
+              final isLive = v.trim().toLowerCase().endsWith(
+                '@live.iium.edu.my',
+              );
+              if (isStaff && isLive) {
+                return 'Staff must use an @iium.edu.my email';
+              }
+              if (!isStaff && !isLive) {
+                return 'Students must use an @live.iium.edu.my email';
+              }
               return null;
             },
           ),
           if (isStudent) ...[
             const SizedBox(height: 18),
-            _label('Matric Number/Staff ID'),
+            _label(isStaff ? 'Staff ID' : 'Matric Number'),
             TextFormField(
               controller: _matric,
               keyboardType: TextInputType.text,
               textInputAction: TextInputAction.done,
               onFieldSubmitted: (_) => _next(),
-              decoration: _decoration('Enter matric number or staff ID'),
-              validator: (v) =>
-                  Validators.required(v, 'Matric number or staff ID'),
+              style: _inputStyle,
+              decoration: _decoration(
+                isStaff ? 'Enter your staff ID' : 'Enter your matric number',
+              ),
+              validator: (v) => Validators.required(
+                v,
+                isStaff ? 'Staff ID' : 'Matric number',
+              ),
             ),
           ],
         ],
@@ -299,6 +351,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
             controller: _password,
             obscureText: _hidePassword,
             textInputAction: TextInputAction.next,
+            style: _inputStyle,
             decoration: _decoration(
               'Create your password',
               suffix: IconButton(
@@ -334,6 +387,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
             keyboardType: TextInputType.phone,
             textInputAction: TextInputAction.done,
             onFieldSubmitted: (_) => _signUp(),
+            style: _inputStyle,
             decoration: _decoration(
               'Enter your phone number',
               prefixConstraints: const BoxConstraints(
