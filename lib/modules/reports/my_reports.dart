@@ -18,8 +18,7 @@ class MyReportsScreen extends StatefulWidget {
 }
 
 class _MyReportsScreenState extends State<MyReportsScreen> {
-  final TextEditingController _searchController =
-      TextEditingController();
+  final TextEditingController _searchController = TextEditingController();
 
   String selectedStatus = 'All';
   bool newestFirst = true;
@@ -53,8 +52,8 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
     }
 
     try {
-      final databaseReports =
-          await incident_service.IncidentService.instance.listMyReports();
+      final databaseReports = await incident_service.IncidentService.instance
+          .listMyReports();
 
       final loadedReports = databaseReports.map((record) {
         final caseId = record.caseId;
@@ -128,8 +127,8 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
     final query = _searchController.text.toLowerCase().trim();
 
     final result = reports.where((report) {
-      final matchesStatus = selectedStatus == 'All' ||
-          report.status == selectedStatus;
+      final matchesStatus =
+          selectedStatus == 'All' || report.status == selectedStatus;
 
       final matchesSearch =
           report.title.toLowerCase().contains(query) ||
@@ -141,9 +140,7 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
     }).toList();
 
     result.sort((a, b) {
-      return newestFirst
-          ? b.date.compareTo(a.date)
-          : a.date.compareTo(b.date);
+      return newestFirst ? b.date.compareTo(a.date) : a.date.compareTo(b.date);
     });
 
     return result;
@@ -153,13 +150,21 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
 
   String formatDate(DateTime date) {
     const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
     ];
 
-    final hour = date.hour % 12 == 0
-        ? 12
-        : date.hour % 12;
+    final hour = date.hour % 12 == 0 ? 12 : date.hour % 12;
 
     final minute = date.minute.toString().padLeft(2, '0');
     final period = date.hour >= 12 ? 'PM' : 'AM';
@@ -207,34 +212,27 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
                   Expanded(
                     child: _isLoading
                         ? const Center(
-                            child: CircularProgressIndicator(
-                              color: _teal,
-                            ),
+                            child: CircularProgressIndicator(color: _teal),
                           )
                         : _loadError != null
-                            ? _buildLoadError()
-                            : visibleReports.isEmpty
-                                ? _buildEmptyState()
-                                : RefreshIndicator(
-                                    onRefresh: _loadReports,
-                                    color: _teal,
-                                    child: ListView.separated(
-                                      physics:
-                                          const AlwaysScrollableScrollPhysics(),
-                                      padding: const EdgeInsets.fromLTRB(
-                                        18, 8, 18, 20,
-                                      ),
-                                      itemCount: visibleReports.length,
-                                      separatorBuilder: (context, index) {
-                                        return const SizedBox(height: 12);
-                                      },
-                                      itemBuilder: (context, index) {
-                                        return _buildReportCard(
-                                          visibleReports[index],
-                                        );
-                                      },
-                                    ),
-                                  ),
+                        ? _buildLoadError()
+                        : visibleReports.isEmpty
+                        ? _buildEmptyState()
+                        : RefreshIndicator(
+                            onRefresh: _loadReports,
+                            color: _teal,
+                            child: ListView.separated(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              padding: const EdgeInsets.fromLTRB(18, 8, 18, 20),
+                              itemCount: visibleReports.length,
+                              separatorBuilder: (context, index) {
+                                return const SizedBox(height: 12);
+                              },
+                              itemBuilder: (context, index) {
+                                return _buildReportCard(visibleReports[index]);
+                              },
+                            ),
+                          ),
                   ),
                 ],
               ),
@@ -280,10 +278,7 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
               style: const TextStyle(fontSize: 13),
               decoration: InputDecoration(
                 hintText: 'Search by title or case ID',
-                hintStyle: const TextStyle(
-                  color: Colors.grey,
-                  fontSize: 12,
-                ),
+                hintStyle: const TextStyle(color: Colors.grey, fontSize: 12),
                 prefixIcon: const Icon(
                   Icons.search,
                   color: Colors.grey,
@@ -303,9 +298,7 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
                       )
                     : null,
                 border: InputBorder.none,
-                contentPadding: const EdgeInsets.symmetric(
-                  vertical: 12,
-                ),
+                contentPadding: const EdgeInsets.symmetric(vertical: 12),
               ),
             ),
           ),
@@ -335,10 +328,7 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
               ),
               Text(
                 '$visibleCount reports',
-                style: const TextStyle(
-                  color: Colors.black54,
-                  fontSize: 12,
-                ),
+                style: const TextStyle(color: Colors.black54, fontSize: 12),
               ),
             ],
           ),
@@ -380,9 +370,7 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
                       fontWeight: FontWeight.w600,
                     ),
                     side: BorderSide(
-                      color: selected
-                          ? _teal
-                          : Colors.grey.shade300,
+                      color: selected ? _teal : Colors.grey.shade300,
                     ),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(20),
@@ -401,10 +389,7 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
             children: [
               Text(
                 'Showing $visibleCount reports',
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: Colors.black54,
-                ),
+                style: const TextStyle(fontSize: 11, color: Colors.black54),
               ),
 
               InkWell(
@@ -422,22 +407,14 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: Colors.grey.shade300,
-                    ),
+                    border: Border.all(color: Colors.grey.shade300),
                   ),
                   child: Row(
                     children: [
-                      const Icon(
-                        Icons.sort,
-                        size: 15,
-                        color: _teal,
-                      ),
+                      const Icon(Icons.sort, size: 15, color: _teal),
                       const SizedBox(width: 6),
                       Text(
-                        newestFirst
-                            ? 'Latest first'
-                            : 'Oldest first',
+                        newestFirst ? 'Latest first' : 'Oldest first',
                         style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
@@ -475,9 +452,7 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
           Navigator.push(
             context,
             MaterialPageRoute(
-              builder: (_) => ReportDetailsScreen(
-                report: report,
-              ),
+              builder: (_) => ReportDetailsScreen(report: report),
             ),
           );
         },
@@ -485,9 +460,7 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: Colors.grey.shade200,
-            ),
+            border: Border.all(color: Colors.grey.shade200),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: 0.04),
@@ -554,10 +527,7 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
                       Icons.calendar_today_outlined,
                       formatDate(report.date),
                     ),
-                    _buildInfoTag(
-                      Icons.location_on_outlined,
-                      report.location,
-                    ),
+                    _buildInfoTag(Icons.location_on_outlined, report.location),
                   ],
                 ),
               ),
@@ -587,11 +557,7 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
                         ),
                       ),
                       SizedBox(width: 5),
-                      Icon(
-                        Icons.arrow_forward,
-                        color: Colors.white,
-                        size: 13,
-                      ),
+                      Icon(Icons.arrow_forward, color: Colors.white, size: 13),
                     ],
                   ),
                 ),
@@ -610,10 +576,7 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
         Container(
           width: 8,
           height: 8,
-          decoration: BoxDecoration(
-            color: color,
-            shape: BoxShape.circle,
-          ),
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
         ),
         const SizedBox(width: 5),
         Text(
@@ -630,10 +593,7 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
 
   Widget _buildInfoTag(IconData icon, String value) {
     return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: 8,
-        vertical: 6,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
         color: const Color(0xFFF5F6F6),
         borderRadius: BorderRadius.circular(15),
@@ -641,18 +601,11 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            icon,
-            size: 11,
-            color: Colors.black54,
-          ),
+          Icon(icon, size: 11, color: Colors.black54),
           const SizedBox(width: 5),
           Text(
             value,
-            style: const TextStyle(
-              fontSize: 9,
-              color: Colors.black87,
-            ),
+            style: const TextStyle(fontSize: 9, color: Colors.black87),
           ),
         ],
       ),
@@ -686,10 +639,7 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
             const Text(
               'Try changing your search or status filter.',
               textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 12,
-                color: Colors.black54,
-              ),
+              style: TextStyle(fontSize: 12, color: Colors.black54),
             ),
           ],
         ),
@@ -724,10 +674,7 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
             Text(
               _loadError ?? 'Please check your connection and try again.',
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Colors.black54,
-                fontSize: 11,
-              ),
+              style: const TextStyle(color: Colors.black54, fontSize: 11),
             ),
             const SizedBox(height: 16),
             ElevatedButton(
@@ -776,33 +723,19 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
                 _navItem(
                   Icons.home_rounded,
                   'Home',
-                  () => Navigator.popUntil(
-                    context,
-                    (route) => route.isFirst,
-                  ),
+                  () => Navigator.popUntil(context, (route) => route.isFirst),
                 ),
-                _navItem(
-                  Icons.description,
-                  'Reports',
-                  () {},
-                  active: true,
-                ),
+                _navItem(Icons.description, 'Reports', () {}, active: true),
                 const SizedBox(width: 55),
-                _navItem(
-                  Icons.person_outline,
-                  'Profile',
-                  () => Navigator.pushNamed(
-                    context,
-                    AppRoutes.profile,
-                  ),
-                ),
                 _navItem(
                   Icons.notifications_none,
                   'Alerts',
-                  () => Navigator.pushNamed(
-                    context,
-                    AppRoutes.notifications,
-                  ),
+                  () => Navigator.pushNamed(context, AppRoutes.notifications),
+                ),
+                _navItem(
+                  Icons.person_outline,
+                  'Profile',
+                  () => Navigator.pushNamed(context, AppRoutes.profile),
                 ),
               ],
             ),
@@ -811,7 +744,6 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
           // SOS BUTTON
           // Keep your existing shared SOS implementation
           // when we integrate the common navigation shell.
-
           Positioned(
             top: -12,
             child: Container(
@@ -820,19 +752,12 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
               decoration: BoxDecoration(
                 color: const Color(0xFFB00020),
                 shape: BoxShape.circle,
-                border: Border.all(
-                  color: Colors.white,
-                  width: 3,
-                ),
+                border: Border.all(color: Colors.white, width: 3),
               ),
               child: const Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(
-                    Icons.sos,
-                    color: Colors.white,
-                    size: 26,
-                  ),
+                  Icon(Icons.sos, color: Colors.white, size: 26),
                   Text(
                     'SOS',
                     style: TextStyle(
@@ -865,20 +790,14 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(
-              icon,
-              color: active ? _navy : Colors.white,
-              size: 21,
-            ),
+            Icon(icon, color: active ? _navy : Colors.white, size: 21),
             const SizedBox(height: 2),
             Text(
               label,
               style: TextStyle(
                 color: active ? _navy : Colors.white,
                 fontSize: 9,
-                fontWeight: active
-                    ? FontWeight.bold
-                    : FontWeight.normal,
+                fontWeight: active ? FontWeight.bold : FontWeight.normal,
               ),
             ),
           ],
