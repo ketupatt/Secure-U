@@ -153,35 +153,56 @@ class _ReportDetailsScreenState extends State<ReportDetailsScreen> {
 
   // CURRENT CASE PROGRESS
 
-  int get progressIndex {
-    switch (widget.report.status) {
-      case 'Under Review':
-        return 1;
-      case 'In Progress':
-        return 2;
-      case 'Resolved':
-      case 'Closed':
-        return 3;
-      case 'Pending':
-      default:
-        return 0;
-    }
-  }
+ 
+String get normalizedStatus => widget.report.status
+    .trim()
+    .toLowerCase()
+    .replaceAll('_', ' ')
+    .replaceAll('-', ' ');
 
-  Color get currentStatusColor {
-    switch (widget.report.status) {
-      case 'Resolved':
-        return const Color(0xFF1687C9);
-      case 'In Progress':
-        return const Color(0xFF24A967);
-      case 'Under Review':
-        return const Color(0xFF8B70C8);
-      case 'Pending':
-        return const Color(0xFFE7A52B);
-      default:
-        return Colors.grey;
-    }
+int get progressIndex {
+  switch (normalizedStatus) {
+    case 'under review':
+      return 1;
+
+    case 'in progress':
+      return 2;
+
+    case 'resolved':
+    case 'closed':
+      return 3;
+
+    case 'pending':
+    case 'submitted':
+    default:
+      return 0;
   }
+}
+
+Color get currentStatusColor {
+  switch (normalizedStatus) {
+    case 'resolved':
+    case 'closed':
+      return const Color(0xFF1687C9);
+
+    case 'in progress':
+      return const Color(0xFF24A967);
+
+    case 'under review':
+      return const Color(0xFF8B70C8);
+
+    case 'rejected':
+      return const Color(0xFFB00020);
+
+    case 'pending':
+    case 'submitted':
+      return const Color(0xFFE7A52B);
+
+    default:
+      return Colors.grey;
+  }
+}
+
 
   String formatDate(DateTime date) {
     const months = [

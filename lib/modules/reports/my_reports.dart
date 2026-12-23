@@ -100,20 +100,37 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
     return code.replaceAll('_', ' ');
   }
 
-  String _displayStatus(String status) {
-    switch (status) {
-      case 'submitted':
-        return 'Pending';
-      case 'under_review':
-        return 'Under Review';
-      case 'resolved':
-        return 'Resolved';
-      case 'rejected':
-        return 'Rejected';
-      default:
-        return status;
-    }
+ 
+String _displayStatus(String status) {
+  final normalized = status
+      .trim()
+      .toLowerCase()
+      .replaceAll('-', '_')
+      .replaceAll(' ', '_');
+
+  switch (normalized) {
+    case 'submitted':
+    case 'pending':
+      return 'Pending';
+
+    case 'under_review':
+      return 'Under Review';
+
+    case 'in_progress':
+      return 'In Progress';
+
+    case 'resolved':
+    case 'closed':
+      return 'Resolved';
+
+    case 'rejected':
+      return 'Rejected';
+
+    default:
+      return status.trim();
   }
+}
+
 
   @override
   void dispose() {
