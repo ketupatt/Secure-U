@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -20,6 +22,10 @@ class _SosScreenState extends State<SosScreen> {
   Position? currentPosition;
   String? errorMessage;
   String? savedSosId;
+  String? savedSosReference;
+  String _currentStatus = 'active';
+  DateTime? _estimatedArrivalAt;
+  StreamSubscription<List<Map<String, dynamic>>>? _sosSubscription;
 
   final SupabaseClient _db = Supabase.instance.client;
 
@@ -71,7 +77,8 @@ class _SosScreenState extends State<SosScreen> {
         throw Exception('Unable to retrieve your current location.');
       }
 
-      // The database generates sosID and timestamp using their defaults.
+      // The database generates the internal UUID, human-readable reference,
+      // and timestamp. is_fyp_demo is required for the public FYP demo monitor.
       final row = await _db
           .from('SOSAlert')
           .insert({
@@ -83,8 +90,9 @@ class _SosScreenState extends State<SosScreen> {
             'longitude': position.longitude,
             'accuracy_m': position.accuracy,
             'status': 'active',
+            'is_fyp_demo': true,
           })
-          .select('sosID')
+          .select('sosID, reference_code')
           .single();
 
       if (!mounted) return;
@@ -92,9 +100,16 @@ class _SosScreenState extends State<SosScreen> {
       setState(() {
         currentPosition = position;
         savedSosId = row['sosID']?.toString();
+        savedSosReference = row['reference_code']?.toString();
+        _currentStatus = 'active';
+        _estimatedArrivalAt = null;
         isActivated = true;
         isLoading = false;
       });
+
+      if (savedSosId != null) {
+        _subscribeToSosUpdates(savedSosId!, user.id);
+      }
     } catch (e) {
       if (!mounted) return;
 
@@ -103,6 +118,74 @@ class _SosScreenState extends State<SosScreen> {
         errorMessage = e.toString().replaceFirst('Exception: ', '');
       });
     }
+  }
+
+  void _subscribeToSosUpdates(String sosId, String userId) {
+    _sosSubscription?.cancel();
+    final updates = _db
+        .from('SOSAlert')
+        .stream(primaryKey: ['sosID'])
+        .eq('sosID', sosId)
+        .eq('user_id', userId);
+
+    _sosSubscription = updates.listen(
+      (rows) {
+        if (!mounted || rows.isEmpty) return;
+        final row = rows.first;
+        final nextStatus = (row['status'] ?? 'active').toString();
+        final etaText = row['estimated_arrival_at']?.toString();
+        final eta = etaText == null ? null : DateTime.tryParse(etaText)?.toLocal();
+
+        if (!mounted) return;
+        setState(() {
+          _currentStatus = nextStatus;
+          _estimatedArrivalAt = eta;
+          final reference = row['reference_code']?.toString();
+          if (reference != null && reference.isNotEmpty) {
+            savedSosReference = reference;
+          }
+        });
+      },
+      onError: (Object error) {
+        debugPrint('SOS status realtime subscription failed: $error');
+      },
+    );
+  }
+
+  String _statusTitle() {
+    switch (_currentStatus) {
+      case 'acknowledged':
+        return 'OSEM has acknowledged your SOS';
+      case 'resolved':
+        return 'Your SOS response is marked resolved';
+      case 'cancelled':
+        return 'This SOS alert was cancelled';
+      default:
+        return 'Your SOS alert is active';
+    }
+  }
+
+  String _statusDescription() {
+    switch (_currentStatus) {
+      case 'acknowledged':
+        return 'OSEM has received your emergency and is coordinating a response.';
+      case 'resolved':
+        return 'OSEM has marked this emergency response as resolved.';
+      case 'cancelled':
+        return 'This SOS alert is no longer active.';
+      default:
+        return 'Your emergency alert has been sent. Keep this screen available for response updates.';
+    }
+  }
+
+  String _formatEta(DateTime value) {
+    final localizations = MaterialLocalizations.of(context);
+    final date = localizations.formatMediumDate(value);
+    final time = localizations.formatTimeOfDay(
+      TimeOfDay.fromDateTime(value),
+      alwaysUse24HourFormat: false,
+    );
+    return '$date · $time';
   }
 
   // CLOSE THE DIALOG BEFORE ACTIVATION; AFTER ACTIVATION, CANCEL THE
@@ -127,13 +210,23 @@ class _SosScreenState extends State<SosScreen> {
     });
 
     try {
-      await _db
+      final updated = await _db
           .from('SOSAlert')
-          .update({'status': 'cancelled'})
+          .update({
+            'status': 'cancelled',
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          })
           .eq('sosID', savedSosId!)
           .eq('user_id', user.id)
-          .eq('status', 'active');
+          .eq('status', 'active')
+          .select('sosID')
+          .maybeSingle();
 
+      if (updated == null) {
+        throw Exception('This SOS alert is no longer active. OSEM may already have acknowledged it.');
+      }
+
+      await _sosSubscription?.cancel();
       if (!mounted) return;
       Navigator.of(context).pop();
     } catch (e) {
@@ -145,6 +238,12 @@ class _SosScreenState extends State<SosScreen> {
             'acknowledged by OSEM. ${e.toString()}';
       });
     }
+  }
+
+  @override
+  void dispose() {
+    _sosSubscription?.cancel();
+    super.dispose();
   }
 
   @override
@@ -256,24 +355,89 @@ class _SosScreenState extends State<SosScreen> {
         const SizedBox(height: 5),
         const Icon(Icons.check_circle, color: Colors.white, size: 42),
         const SizedBox(height: 10),
-        const Text(
-          'SOS Saved',
-          style: TextStyle(
+        Text(
+          _currentStatus == 'active' ? 'SOS Sent' : 'SOS Update',
+          style: const TextStyle(
             color: Colors.white,
             fontSize: 23,
             fontWeight: FontWeight.bold,
           ),
         ),
         const SizedBox(height: 10),
-        const Text(
-          'Your emergency location and SOS alert have been saved '
-          'to SecureU. OSEM can view the alert once its trusted '
-          'monitoring connection is configured.',
+        Text(
+          _statusDescription(),
           textAlign: TextAlign.center,
-          style: TextStyle(color: Colors.white, fontSize: 12, height: 1.5),
+          style: const TextStyle(color: Colors.white, fontSize: 12, height: 1.5),
         ),
         const SizedBox(height: 20),
         _buildMap(),
+        const SizedBox(height: 15),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    _currentStatus == 'acknowledged'
+                        ? Icons.verified_rounded
+                        : _currentStatus == 'resolved'
+                        ? Icons.check_circle_rounded
+                        : _currentStatus == 'cancelled'
+                        ? Icons.cancel_rounded
+                        : Icons.hourglass_top_rounded,
+                    color: _currentStatus == 'active'
+                        ? const Color(0xFFCC0000)
+                        : AppColors.teal,
+                    size: 19,
+                  ),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(
+                      _statusTitle(),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12,
+                        color: AppColors.darkGreen,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (_currentStatus == 'acknowledged') ...[
+                const SizedBox(height: 9),
+                const Text(
+                  'OSEM is coordinating a response.',
+                  style: TextStyle(fontSize: 11, color: Colors.black87),
+                ),
+                const SizedBox(height: 7),
+                Text(
+                  _estimatedArrivalAt == null
+                      ? 'Estimated arrival time will be shared when available.'
+                      : 'Estimated arrival: ${_formatEta(_estimatedArrivalAt!)}',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.darkGreen,
+                  ),
+                ),
+              ],
+              if (_currentStatus == 'active') ...[
+                const SizedBox(height: 7),
+                const Text(
+                  'Waiting for OSEM to acknowledge your emergency.',
+                  style: TextStyle(fontSize: 11, color: Colors.black87),
+                ),
+              ],
+            ],
+          ),
+        ),
         const SizedBox(height: 15),
         Container(
           width: double.infinity,
@@ -313,7 +477,7 @@ class _SosScreenState extends State<SosScreen> {
               if (savedSosId != null) ...[
                 const SizedBox(height: 8),
                 Text(
-                  'SOS ID: $savedSosId',
+                  'SOS reference: ${savedSosReference ?? savedSosId}',
                   style: const TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.bold,
@@ -330,11 +494,17 @@ class _SosScreenState extends State<SosScreen> {
         const SizedBox(height: 18),
         SizedBox(
           width: double.infinity,
-          child: _buildButton(
-            isLoading ? 'Cancelling...' : 'Cancel SOS',
-            AppColors.darkGreen,
-            _cancelSos,
-          ),
+          child: _currentStatus == 'active'
+              ? _buildButton(
+                  isLoading ? 'Cancelling...' : 'Cancel SOS',
+                  AppColors.darkGreen,
+                  _cancelSos,
+                )
+              : _buildButton(
+                  'Close',
+                  AppColors.darkGreen,
+                  () => Navigator.of(context).pop(),
+                ),
         ),
       ],
     );
