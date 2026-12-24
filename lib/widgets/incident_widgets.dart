@@ -4,7 +4,7 @@ import '../core/app_colors.dart';
 
 InputDecoration incidentDecoration({String? hint, bool error = false}) {
   OutlineInputBorder border(Color c, [double w = 1]) => OutlineInputBorder(
-    borderRadius: BorderRadius.circular(10),
+    borderRadius: BorderRadius.circular(8),
     borderSide: BorderSide(color: c, width: w),
   );
 
@@ -15,89 +15,110 @@ InputDecoration incidentDecoration({String? hint, bool error = false}) {
     filled: true,
     fillColor: Colors.white,
     contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-    enabledBorder: border(error ? AppColors.danger : AppColors.teal),
-    focusedBorder: border(error ? AppColors.danger : AppColors.teal, 1.8),
+    enabledBorder: border(error ? AppColors.danger : AppColors.inputBorder),
+    focusedBorder: border(error ? AppColors.danger : AppColors.formTeal, 1.8),
     errorBorder: border(AppColors.danger),
     focusedErrorBorder: border(AppColors.danger, 1.8),
     errorStyle: const TextStyle(fontSize: 11, color: AppColors.danger),
   );
 }
 
+/// White card used on the report form and the profile page.
+class SectionCard extends StatelessWidget {
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  const SectionCard({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(12),
+  });
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Colors.white,
+    clipBehavior: Clip.antiAlias,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+      side: const BorderSide(color: AppColors.cardBorder),
+    ),
+    child: SizedBox(
+      width: double.infinity,
+      child: Padding(padding: padding, child: child),
+    ),
+  );
+}
+
+/// Title, IIUM logo, 3-step progress bar and the name of the current part.
 class IncidentHeader extends StatelessWidget {
-  /// Not used any more: the phone's back button goes back.
-  final VoidCallback? onBack;
-  const IncidentHeader({super.key, this.onBack});
+  final int step; // 0, 1, 2
+  final String partTitle;
+  const IncidentHeader({
+    super.key,
+    required this.step,
+    required this.partTitle,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
+      color: Colors.white,
       padding: EdgeInsets.fromLTRB(
-        24,
-        MediaQuery.of(context).padding.top + 16,
-        24,
-        28,
+        16,
+        MediaQuery.of(context).padding.top + 12,
+        16,
+        12,
       ),
-      decoration: const BoxDecoration(
-        color: AppColors.teal,
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
-        boxShadow: [
-          BoxShadow(color: Colors.black26, blurRadius: 8, offset: Offset(0, 3)),
-        ],
-      ),
-      child: Stack(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          Row(
             children: [
-              const SizedBox(height: 24), // the phone's back button is used
-              const SizedBox(height: 10),
-              const Text(
-                'Incident\nReporting Form',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 24,
-                  fontWeight: FontWeight.w800,
-                  height: 1.15,
+              const Expanded(
+                child: Text(
+                  'Incident\nReporting Form',
+                  style: TextStyle(
+                    color: AppColors.ink,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    height: 1.2,
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: 80,
+                height: 40,
+                child: Image.asset(
+                  'assets/images/iium_logo.png',
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
                 ),
               ),
             ],
           ),
-          // IIUM logo on the right side of the header.
-          Positioned(
-            right: 0,
-            bottom: 0,
-            child: SizedBox(
-              width: 110, // logo box: change width and height to resize
-              height: 50,
-              child: Image.asset(
-                'assets/images/iium_logo.png',
-                fit: BoxFit.contain,
-                errorBuilder: (_, _, _) => const SizedBox.shrink(),
-              ),
-            ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              for (var i = 0; i < 3; i++) ...[
+                if (i > 0) const SizedBox(width: 6),
+                Expanded(
+                  child: Container(
+                    height: 3,
+                    color: i <= step
+                        ? AppColors.formTeal
+                        : const Color(0xFFE2E4E6),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            partTitle,
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
           ),
         ],
       ),
-    );
-  }
-}
-
-class PartTitle extends StatelessWidget {
-  final String text;
-  const PartTitle(this.text, {super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Text(
-          text,
-          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 8),
-        const Divider(height: 1, color: Color(0xFFD9D9D9)),
-      ],
     );
   }
 }
@@ -158,7 +179,7 @@ class IncidentDropdown<T> extends StatelessWidget {
               dropdownColor: Colors.white,
               borderRadius: BorderRadius.circular(12),
               icon: const Icon(
-                Icons.keyboard_arrow_down,
+                Icons.arrow_drop_down,
                 size: 18,
                 color: Colors.black87,
               ),
@@ -190,7 +211,7 @@ class IncidentDropdown<T> extends StatelessWidget {
                         vertical: 8,
                       ),
                       decoration: BoxDecoration(
-                        color: i == value ? AppColors.teal : null,
+                        color: i == value ? AppColors.formTeal : null,
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
@@ -229,7 +250,7 @@ class DashedBorder extends StatelessWidget {
     super.key,
     required this.child,
     this.radius = 12,
-    this.color = Colors.black45,
+    this.color = AppColors.inputBorder,
   });
 
   @override

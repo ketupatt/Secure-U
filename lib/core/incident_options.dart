@@ -60,17 +60,5 @@ class IncidentOptions {
   static String labelFor(List<Option> list, String code) =>
       list.firstWhere((o) => o.code == code).label;
 
-  static List<int> get monthNumbers => [for (var i = 1; i <= 12; i++) i];
   static String monthLabel(int m) => _months[m - 1];
-
-  /// Days in the chosen month. Unknown year counts as a leap year so 29 Feb
-  /// is still selectable until the year is picked.
-  static int daysInMonth(int? month, int? year) {
-    if (month == null) return 31;
-    return DateTime(year ?? 2024, month + 1, 0).day;
-  }
-
-  static List<int> get years => [
-    for (var y = DateTime.now().year; y >= 2020; y--) y,
-  ];
 }

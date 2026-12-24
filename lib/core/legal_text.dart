@@ -32,8 +32,8 @@ class LegalText {
   LegalText._();
 
   static String get updated => legalMalay.value
-      ? 'Dikemas kini: 9 Disember 2026'
-      : 'Last updated: 9 December 2026';
+      ? 'Dikemas kini: 24 Disember 2026'
+      : 'Last updated: 24 December 2026';
 
   static LegalDoc doc(LegalType type, bool ms) => switch (type) {
     LegalType.privacy => ms ? _privacyMs : _privacyEn,
@@ -86,16 +86,13 @@ class LegalText {
             'is active.\n'
             'If you turn on Location Sharing, authorised staff can see '
             'your position on a live campus map while you use the app. '
-            'With SOS auto-share on, your location is attached to your '
-            'SOS automatically.\n'
-            'You can turn these off any time in Profile & Settings or in '
+            'You can turn this off any time in Profile & Settings or in '
             'your phone settings.',
       ),
       LegalSection(
-        'Fingerprint and Phone Settings',
-        'Fingerprint or face unlock is handled by your phone. SecuredU never '
-            'sees or stores your fingerprint. Your choices for biometric '
-            'login, location and notifications are saved on your phone.',
+        'Phone Settings',
+        'Your choices for location and notifications are saved on your '
+            'phone.',
       ),
       LegalSection(
         'Who Can See It',
@@ -177,10 +174,8 @@ class LegalText {
       ),
       LegalSection(
         'Your Account',
-        'Give true information and keep your password safe. If you turn on '
-            'biometric login, anyone whose fingerprint is saved on your phone '
-            'can open SecuredU. Tell us at once if someone else uses your '
-            'account.',
+        'Give true information and keep your password safe. Tell us at once '
+            'if someone else uses your account.',
       ),
       LegalSection(
         'Making a Report',
@@ -313,18 +308,14 @@ class LegalText {
             'dan dikemas kini secara berterusan semasa SOS aktif.\n'
             'Jika anda menghidupkan Perkongsian Lokasi, kakitangan yang '
             'diberi kuasa boleh melihat kedudukan anda pada peta kampus '
-            'secara langsung semasa anda menggunakan aplikasi. Jika '
-            'perkongsian lokasi automatik semasa SOS dihidupkan, lokasi '
-            'anda dilampirkan pada SOS secara automatik.\n'
-            'Anda boleh mematikan semua ini pada bila-bila masa di Profil '
+            'secara langsung semasa anda menggunakan aplikasi.\n'
+            'Anda boleh mematikannya pada bila-bila masa di Profil '
             '& Tetapan atau dalam tetapan telefon anda.',
       ),
       LegalSection(
-        'Cap Jari dan Tetapan Telefon',
-        'Cap jari atau buka kunci muka diuruskan oleh telefon anda. '
-            'SecuredU tidak pernah melihat atau menyimpan cap jari anda. '
-            'Pilihan anda untuk log masuk biometrik, lokasi dan '
-            'pemberitahuan disimpan dalam telefon anda.',
+        'Tetapan Telefon',
+        'Pilihan anda untuk lokasi dan pemberitahuan disimpan dalam '
+            'telefon anda.',
       ),
       LegalSection(
         'Siapa yang Boleh Melihatnya',
@@ -416,9 +407,7 @@ class LegalText {
       LegalSection(
         'Akaun Anda',
         'Berikan maklumat yang benar dan jaga kata laluan anda dengan baik. '
-            'Jika anda menghidupkan log masuk biometrik, sesiapa sahaja yang '
-            'cap jarinya disimpan dalam telefon anda boleh membuka '
-            'SecuredU. Maklumkan kepada kami dengan segera jika orang lain '
+            'Maklumkan kepada kami dengan segera jika orang lain '
             'menggunakan akaun anda.',
       ),
       LegalSection(

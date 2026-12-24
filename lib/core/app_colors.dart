@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 
 class AppColors {
@@ -16,6 +15,13 @@ class AppColors {
   static const Color fieldFill = Color(0xFFF4F5F6);
   static const Color border = Color(0xFFE0E3E5);
   static const Color mutedText = Color(0xFF6B7280);
+
+  // Profile and report form (new design)
+  static const Color formTeal = Color(0xFF35736E);
+  static const Color pageGrey = Color(0xFFF5F5F5);
+  static const Color cardBorder = Color(0xFFEAECEE);
+  static const Color inputBorder = Color(0xFFC3C8D0);
+  static const Color ink = Color(0xFF111827);
 
   // Background colours
   static const Color background = Color(0xFFFFFFFF);
@@ -54,10 +60,9 @@ ThemeData buildAppTheme() {
         backgroundColor: AppColors.black,
         foregroundColor: Colors.white,
         minimumSize: const Size.fromHeight(52),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         textStyle: const TextStyle(
+          fontFamily: 'Roboto',
           fontWeight: FontWeight.w700,
           fontSize: 15,
         ),
@@ -65,9 +70,14 @@ ThemeData buildAppTheme() {
       ),
     ),
     textButtonTheme: TextButtonThemeData(
-      style: TextButton.styleFrom(
-        foregroundColor: AppColors.teal,
-      ),
+      style: TextButton.styleFrom(foregroundColor: AppColors.teal),
     ),
+
+    datePickerTheme: const DatePickerThemeData(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      headerBackgroundColor: Colors.white,
+    ),
+    timePickerTheme: const TimePickerThemeData(backgroundColor: Colors.white),
   );
 }

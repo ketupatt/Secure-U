@@ -1,22 +1,10 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:local_auth/local_auth.dart';
 
 class DeviceSettings {
   static final _notes = FlutterLocalNotificationsPlugin();
 
-  static Future<bool> biometric() async {
-    try {
-      final auth = LocalAuthentication();
-      if (!await auth.isDeviceSupported()) return false;
-      return await auth.authenticate(localizedReason: 'Unlock SecureU');
-    } catch (_) {
-      return false;
-    }
-  }
-
-  /// [always] also needs "Allow all the time" (background location).
-  static Future<bool> location({bool always = false}) async {
+  static Future<bool> location() async {
     if (!await Geolocator.isLocationServiceEnabled()) {
       await Geolocator.openLocationSettings();
       return false;
@@ -25,9 +13,8 @@ class DeviceSettings {
     if (p == LocationPermission.denied) {
       p = await Geolocator.requestPermission();
     }
-    final ok = always
-        ? p == LocationPermission.always
-        : p == LocationPermission.always || p == LocationPermission.whileInUse;
+    final ok =
+        p == LocationPermission.always || p == LocationPermission.whileInUse;
     if (!ok) await Geolocator.openAppSettings();
     return ok;
   }

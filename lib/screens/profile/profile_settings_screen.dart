@@ -19,8 +19,6 @@ import 'profile_sheets.dart';
 class ProfileSettingsScreen extends StatefulWidget {
   const ProfileSettingsScreen({super.key});
 
-  /// DASHBOARD HOOK: call this from any button on the Student Dashboard.
-  ///   onPressed: () => ProfileSettingsScreen.open(context)
   static Future<void> open(BuildContext context) => Navigator.of(
     context,
   ).push(MaterialPageRoute(builder: (_) => const ProfileSettingsScreen()));
@@ -36,12 +34,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
   String _email = 'lynaaznin@live.iium.edu.my';
   String _phone = '0135789432';
 
-  final Map<String, bool> _settings = {
-    'biometric': false,
-    'location': true,
-    'sos_share': false,
-    'notifications': true,
-  };
+  final Map<String, bool> _settings = {'location': true, 'notifications': true};
   SharedPreferences? _prefs;
   MemoryImage? _photo;
   bool _loggingOut = false;
@@ -115,9 +108,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
       var allowed = false;
       try {
         allowed = switch (key) {
-          'biometric' => await DeviceSettings.biometric(),
           'location' => await DeviceSettings.location(),
-          'sos_share' => await DeviceSettings.location(always: true),
           _ => await DeviceSettings.askNotifications(),
         };
         if (allowed && key == 'notifications') {
@@ -142,8 +133,6 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
     }
     setState(() {
       _settings[key] = value;
-      if (key == 'location' && !value) _settings['sos_share'] = false;
-      if (key == 'sos_share' && value) _settings['location'] = true;
     });
     for (final e in _settings.entries) {
       await _prefs?.setBool(_key(e.key), e.value);
@@ -154,22 +143,51 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
     final choice = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFFF5F5F5),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
       builder: (sheet) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final (value, icon, label) in [
-              ('gallery', Icons.photo_library_outlined, 'Choose from gallery'),
-              ('camera', Icons.photo_camera_outlined, 'Take a photo'),
-              if (_photo != null)
-                ('remove', Icons.delete_outline, 'Remove photo'),
-            ])
-              ListTile(
-                leading: Icon(icon, color: AppColors.teal),
-                title: Text(label),
-                onTap: () => Navigator.pop(sheet, value),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Profile photo',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
               ),
-          ],
+              const SizedBox(height: 10),
+              _card([
+                for (final (value, icon, label) in [
+                  (
+                    'gallery',
+                    Icons.photo_library_outlined,
+                    'Choose from gallery',
+                  ),
+                  ('camera', Icons.photo_camera_outlined, 'Take a photo'),
+                  if (_photo != null)
+                    ('remove', Icons.delete_outline, 'Remove photo'),
+                ]) ...[
+                  if (value != 'gallery') _divider,
+                  ListTile(
+                    dense: true,
+                    leading: Icon(
+                      icon,
+                      size: 20,
+                      color: value == 'remove' ? AppColors.danger : _green,
+                    ),
+                    title: Text(label, style: const TextStyle(fontSize: 13)),
+                    trailing: const Icon(Icons.chevron_right, size: 18),
+                    onTap: () => Navigator.pop(sheet, value),
+                  ),
+                ],
+              ]),
+              _outlinedButton('Cancel', () => Navigator.pop(sheet)),
+            ],
+          ),
         ),
       ),
     );
@@ -210,25 +228,20 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
   }
 
   Future<void> _editProfile() async {
-    final result = await showFormSheet<(String, String)>(
+    final result = await showFormSheet<(String, String, bool)>(
       context,
-      EditProfileSheet(name: _name, phone: _phone),
+      EditProfileSheet(name: _name, phone: _phone, email: _email),
     );
     if (result == null || !mounted) return;
-    final (name, phone) = result;
+    final (name, phone, passwordChanged) = result;
     setState(() {
       _name = name;
       _phone = phone;
     });
-    showAuthSnack(context, 'Profile updated');
-  }
-
-  Future<void> _changePassword() async {
-    final done = await showFormSheet<bool>(
+    showAuthSnack(
       context,
-      ChangePasswordSheet(email: _email),
+      passwordChanged ? 'Profile and password updated' : 'Profile updated',
     );
-    if (done == true && mounted) showAuthSnack(context, 'Password updated');
   }
 
   Future<void> _deleteAccount() async {
@@ -300,22 +313,16 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
 
   // ───────────────────────── pieces ─────────────────────────
 
-  Widget _header() {
-    return Container(
-      width: double.infinity,
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        image: DecorationImage(
-          image: AssetImage('assets/images/header.png'),
-          fit: BoxFit.cover,
-          opacity: 0.5, // lower = more faded
-        ),
-      ),
-      child: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
-          child: Column(
+  static const _green = Color(0xFF35736E);
+  static const _line = Color(0xFFEAEAEA);
+  static const _divider = Divider(height: 1, color: _line);
+
+  Widget _profileCard() => _card([
+    Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        children: [
+          Row(
             children: [
               Semantics(
                 button: true,
@@ -325,26 +332,22 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                   child: Stack(
                     children: [
                       CircleAvatar(
-                        radius: 48,
-                        backgroundColor: Colors.white,
+                        radius: 28,
+                        backgroundColor: const Color(0xFFE5F1F1),
                         backgroundImage: _photo,
                         child: _photo == null
-                            ? const Icon(
-                                Icons.person,
-                                size: 56,
-                                color: AppColors.teal,
-                              )
+                            ? const Icon(Icons.person, color: _green)
                             : null,
                       ),
                       const Positioned(
                         right: 0,
                         bottom: 0,
                         child: CircleAvatar(
-                          radius: 14,
-                          backgroundColor: AppColors.teal,
+                          radius: 9,
+                          backgroundColor: _green,
                           child: Icon(
                             Icons.photo_camera,
-                            size: 15,
+                            size: 11,
                             color: Colors.white,
                           ),
                         ),
@@ -353,215 +356,211 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                   ),
                 ),
               ),
-              const SizedBox(height: 12),
-              Text(
-                _name,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.w800,
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _name,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      'ID $_idNumber',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.mutedText,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-              Text(_idNumber, style: const TextStyle(fontSize: 13)),
-              const SizedBox(height: 12),
-              OutlinedButton(
-                onPressed: _editProfile,
-                style: OutlinedButton.styleFrom(
-                  backgroundColor: Colors.white,
-                  foregroundColor: AppColors.teal,
-                  side: const BorderSide(color: AppColors.teal),
-                  minimumSize: const Size(150, 40),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-                child: const Text('Edit Profile'),
               ),
             ],
           ),
-        ),
+          const SizedBox(height: 12),
+          _outlinedButton('Edit Profile', _editProfile),
+        ],
       ),
-    );
-  }
+    ),
+  ]);
 
-  Widget _box({required Widget child, VoidCallback? onTap}) => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
+  Widget _outlinedButton(String label, VoidCallback? onPressed) => SizedBox(
+    width: double.infinity,
+    child: OutlinedButton(
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        backgroundColor: Colors.white,
+        foregroundColor: Colors.black,
+        side: const BorderSide(color: Color(0xFFC9CDD2)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      ),
+      child: Text(label),
+    ),
+  );
+
+  Widget _card(List<Widget> children) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
     child: Material(
       color: Colors.white,
-      elevation: 2,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-        side: const BorderSide(color: AppColors.border),
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: _line),
       ),
-      child: InkWell(onTap: onTap, child: child),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    ),
+  );
+
+  Widget _heading(String text) => Padding(
+    padding: const EdgeInsets.fromLTRB(12, 14, 12, 6),
+    child: Text(
+      text,
+      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
     ),
   );
 
   Widget _info(String label, String value) => ListTile(
     dense: true,
-    title: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
-    subtitle: Text(value.isEmpty ? 'Not set' : value),
-  );
-
-  Widget _row(IconData icon, String label, Widget trailing) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 48),
-      child: Row(
-        children: [
-          Icon(icon, size: 20),
-          const SizedBox(width: 12),
-          Expanded(child: Text(label, style: const TextStyle(fontSize: 13))),
-          trailing,
-        ],
-      ),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+    title: Text(
+      label,
+      style: const TextStyle(fontSize: 11, color: AppColors.mutedText),
+    ),
+    subtitle: Text(
+      value.isEmpty ? 'Not set' : value,
+      style: const TextStyle(fontSize: 13, color: Colors.black),
     ),
   );
 
-  Widget _switchRow(IconData icon, String label, String key) {
+  Widget _switchRow(String label, String key) {
     final ready = _prefs != null;
     final value = _settings[key]!;
     return MergeSemantics(
-      child: _box(
-        onTap: ready ? () => _toggle(key, !value) : null,
-        child: _row(
-          icon,
-          label,
-          Switch(
-            value: value,
-            onChanged: ready ? (v) => _toggle(key, v) : null,
-            thumbColor: const WidgetStatePropertyAll(Colors.white),
-            // An invisible icon keeps the circle the same size when off and on.
-            thumbIcon: const WidgetStatePropertyAll(
-              Icon(Icons.circle, color: Colors.transparent),
+      child: Semantics(
+        toggled: value,
+        child: ListTile(
+          dense: true,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+          title: Text(label, style: const TextStyle(fontSize: 13)),
+          onTap: ready ? () => _toggle(key, !value) : null,
+          trailing: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            width: 40, // length of the toggle
+            height: 24, // height of the toggle
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+            decoration: BoxDecoration(
+              color: value ? _green : const Color(0xFFCCCCCC),
+              borderRadius: BorderRadius.circular(12),
             ),
-            trackColor: WidgetStateProperty.resolveWith(
-              (s) => s.contains(WidgetState.selected)
-                  ? const Color(0xFF66C466)
-                  : const Color(0xFFCCCCCC),
+            child: Container(
+              width: 16, // circle size
+              height: 16,
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                shape: BoxShape.circle,
+              ),
             ),
-            trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
           ),
         ),
       ),
     );
   }
 
-  Widget _linkRow(IconData icon, String label, LegalType type) => _box(
+  Widget _linkRow(String label, LegalType type) => ListTile(
+    dense: true,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+    title: Text(label, style: const TextStyle(fontSize: 13)),
+    trailing: const Icon(Icons.chevron_right, size: 18, color: _green),
     onTap: () => LegalScreen.open(context, type),
-    child: _row(icon, label, const Icon(Icons.arrow_circle_right_outlined)),
   );
 
   @override
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: const Color(0xFFF5F5F5),
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        titleSpacing: 8,
+        title: Row(
+          children: [
+            Image.asset(
+              'assets/images/SecureU_logo.png',
+              width: 32,
+              height: 32,
+              fit: BoxFit.contain,
+              errorBuilder: (_, _, _) => const SizedBox.shrink(),
+            ),
+            const SizedBox(width: 8),
+            const Text(
+              'SecuredU',
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+            ),
+          ],
+        ),
+      ),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 520),
           child: ListView(
-            padding: EdgeInsets.zero,
+            padding: EdgeInsets.fromLTRB(
+              12,
+              14,
+              12,
+              MediaQuery.of(context).padding.bottom + 16,
+            ),
             children: [
-              Stack(
-                children: [
-                  _header(),
-                  if (Navigator.canPop(context))
-                    const SafeArea(child: BackButton()),
-                ],
+              const Text(
+                'Profile & Settings',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
               ),
-              SafeArea(
-                top: false,
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    children: [
-                      _box(
-                        child: Column(
-                          children: [
-                            _info('Email', _email),
-                            _info('Phone No', _phone),
-                            ListTile(
-                              dense: true,
-                              title: const Text(
-                                'Password',
-                                style: TextStyle(fontWeight: FontWeight.w700),
-                              ),
-                              subtitle: const Text('********'),
-                              trailing: const Icon(Icons.edit, size: 18),
-                              onTap: _changePassword,
-                            ),
-                          ],
-                        ),
-                      ),
-                      _switchRow(
-                        Icons.fingerprint,
-                        'Enable Biometric Login',
-                        'biometric',
-                      ),
-                      _switchRow(
-                        Icons.near_me_outlined,
-                        'Location Sharing',
-                        'location',
-                      ),
-                      _switchRow(
-                        Icons.share_outlined,
-                        'Auto-share location when SOS triggered',
-                        'sos_share',
-                      ),
-                      _switchRow(
-                        Icons.notifications_none,
-                        'Notifications',
-                        'notifications',
-                      ),
-                      _linkRow(
-                        Icons.privacy_tip_outlined,
-                        'Privacy Policy',
-                        LegalType.privacy,
-                      ),
-                      _linkRow(
-                        Icons.description_outlined,
-                        'Terms of Service',
-                        LegalType.terms,
-                      ),
-                      _linkRow(
-                        Icons.info_outline,
-                        'About Apps',
-                        LegalType.about,
-                      ),
-                      const SizedBox(height: 16),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: ElevatedButton(
-                              onPressed: _loggingOut ? null : _logOut,
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  _loggingOut ? 'Logging out…' : 'Log Out',
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12), // gap between the buttons
-                          Expanded(
-                            child: ElevatedButton(
-                              onPressed: _deleteAccount,
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppColors.danger,
-                                foregroundColor: Colors.white,
-                              ),
-                              child: const FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text('Delete Account'),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                    ],
+              const SizedBox(height: 12),
+              _profileCard(),
+              _card([
+                _heading('Account'),
+                _info('Email', _email),
+                _divider,
+                _info('Phone No', _phone),
+              ]),
+              _card([
+                _heading('Settings'),
+                _switchRow('Location Sharing', 'location'),
+                _divider,
+                _switchRow('Notifications', 'notifications'),
+              ]),
+              _card([
+                _heading('About'),
+                _linkRow('Privacy Policy', LegalType.privacy),
+                _divider,
+                _linkRow('Terms of Service', LegalType.terms),
+                _divider,
+                _linkRow('About Apps', LegalType.about),
+              ]),
+              ElevatedButton(
+                onPressed: _loggingOut ? null : _logOut,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _green,
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size.fromHeight(44),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
                   ),
                 ),
+                child: Text(_loggingOut ? 'Logging out…' : 'Log Out'),
+              ),
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: _deleteAccount,
+                style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+                child: const Text('Delete Account'),
               ),
             ],
           ),

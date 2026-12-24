@@ -23,7 +23,6 @@ import 'screens/profile/profile_settings_screen.dart';
 
 // Services and widgets
 import 'services/auth_service.dart';
-import 'widgets/app_lock.dart';
 
 const String _supabaseUrl = String.fromEnvironment('SUPABASE_URL');
 const String _supabasePublishableKey = String.fromEnvironment(
@@ -64,7 +63,7 @@ class MissingConfigApp extends StatelessWidget {
           child: Padding(
             padding: EdgeInsets.all(24),
             child: Text(
-              'SecureU is not configured.\n'
+              'SecuredU is not configured.\n'
               'Please run with --dart-define-from-file=env.json',
               textAlign: TextAlign.center,
             ),
@@ -81,7 +80,7 @@ class SecureUApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'SecureU',
+      title: 'SecuredU',
       debugShowCheckedModeBanner: false,
 
       theme: buildAppTheme(),
@@ -104,7 +103,7 @@ class SecureUApp extends StatelessWidget {
             onTap: () {
               FocusManager.instance.primaryFocus?.unfocus();
             },
-            child: AppLock(child: child!),
+            child: child,
           ),
         );
       },
