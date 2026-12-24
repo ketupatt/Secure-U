@@ -3,11 +3,23 @@ import 'package:flutter/material.dart';
 class AppColors {
   AppColors._();
 
-  // Main SecureU colours
+  // Main SecureU brand colours (kept for existing feature screens).
   static const Color teal = Color(0xFF159B99);
   static const Color darkGreen = Color(0xFF004D49);
   static const Color gold = Color(0xFFDCA322);
   static const Color navy = Color(0xFF202B2A);
+
+  // Modern SecureU dashboard palette.
+  static const Color dashboardPrimary = Color(0xFF14786D);
+  static const Color dashboardPrimaryDark = Color(0xFF103F3A);
+  static const Color dashboardCanvas = Color(0xFFF4F7F6);
+  static const Color dashboardSurface = Color(0xFFFFFFFF);
+  static const Color dashboardInk = Color(0xFF183B37);
+  static const Color dashboardMuted = Color(0xFF71817D);
+  static const Color dashboardBorder = Color(0xFFE4ECE9);
+  static const Color dashboardMint = Color(0xFFE8F4F1);
+  static const Color dashboardGold = Color(0xFFE5B64D);
+  static const Color dashboardGoldLight = Color(0xFFFFF6E1);
 
   // Additional colours for Person 1 screens
   static const Color black = Color(0xFF000000);
@@ -45,28 +57,29 @@ class AppColors {
 ThemeData buildAppTheme() {
   final base = ThemeData(
     useMaterial3: true,
-    fontFamily: 'Roboto',
+    fontFamily: 'Inter',
     colorScheme: ColorScheme.fromSeed(
-      seedColor: AppColors.teal,
-      primary: AppColors.teal,
-      secondary: AppColors.gold,
+      seedColor: AppColors.dashboardPrimary,
+      primary: AppColors.dashboardPrimary,
+      secondary: AppColors.dashboardGold,
+      surface: AppColors.dashboardSurface,
     ),
-    scaffoldBackgroundColor: AppColors.background,
+    scaffoldBackgroundColor: AppColors.dashboardCanvas,
   );
 
   return base.copyWith(
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
-        backgroundColor: AppColors.black,
+        backgroundColor: AppColors.dashboardPrimary,
         foregroundColor: Colors.white,
         minimumSize: const Size.fromHeight(52),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         textStyle: const TextStyle(
-          fontFamily: 'Roboto',
+          fontFamily: 'Inter',
           fontWeight: FontWeight.w700,
           fontSize: 15,
         ),
-        elevation: 3,
+        elevation: 4,
       ),
     ),
     textButtonTheme: TextButtonThemeData(

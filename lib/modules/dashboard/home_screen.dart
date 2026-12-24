@@ -10,6 +10,77 @@ import '../../modules/sos/sos_screen.dart';
 import '../../core/app_colors.dart';
 import '../../core/app_routes.dart';
 
+
+/// Aggregated campus-area incident data shared with the OSEM web dashboard.
+/// These are area centroids and relative concentration levels, not exact
+/// incident coordinates or individual report records.
+class CampusIncidentZone {
+  final String name;
+  final String level;
+  final int? change;
+  final LatLng point;
+  final DateTime? generatedAt;
+
+  const CampusIncidentZone({
+    required this.name,
+    required this.level,
+    required this.change,
+    required this.point,
+    required this.generatedAt,
+  });
+
+  static CampusIncidentZone? tryFromMap(Map<String, dynamic> map) {
+    final name = map['name']?.toString().trim() ?? '';
+    final levelValue = map['level']?.toString() ?? 'Low';
+    final lat = double.tryParse(map['lat']?.toString() ?? '');
+    final lng = double.tryParse(map['lng']?.toString() ?? '');
+
+    if (name.isEmpty || lat == null || lng == null) return null;
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+
+    final level = const ['High', 'Medium', 'Low'].contains(levelValue)
+        ? levelValue
+        : 'Low';
+    final change = int.tryParse(map['change']?.toString() ?? '');
+    final generatedValue = map['generated_at']?.toString();
+    final generatedAt = generatedValue == null
+        ? null
+        : DateTime.tryParse(generatedValue);
+
+    return CampusIncidentZone(
+      name: name,
+      level: level,
+      change: change,
+      point: LatLng(lat, lng),
+      generatedAt: generatedAt,
+    );
+  }
+
+  Color get color {
+    switch (level) {
+      case 'High':
+        return const Color(0xFFD0362C);
+      case 'Medium':
+        return const Color(0xFFE4A52F);
+      default:
+        return const Color(0xFF269B72);
+    }
+  }
+
+  String get concentrationLabel {
+    switch (level) {
+      case 'High':
+        return 'Higher concentration';
+      case 'Medium':
+        return 'Moderate concentration';
+      default:
+        return 'Lower concentration';
+    }
+  }
+
+
+}
+
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -23,13 +94,83 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _isLoadingDashboard = true;
   String? _dashboardError;
 
+  List<CampusIncidentZone> _campusZones = [];
+  bool _isLoadingCampusZones = true;
+  String? _campusMapError;
+  DateTime? _campusMapUpdatedAt;
+
   // IIUM Gombak campus approximate centre.
   static const LatLng campusLocation = LatLng(3.25307, 101.73636);
 
   @override
   void initState() {
     super.initState();
-    _loadDashboardData();
+    _refreshDashboard();
+  }
+
+  Future<void> _refreshDashboard() async {
+    await Future.wait([
+      _loadDashboardData(),
+      _loadCampusIncidentZones(),
+    ]);
+  }
+
+  /// Loads only the aggregated area-level zone data exposed by a restricted
+  /// Supabase RPC. Individual reports and precise heat points are never read.
+  Future<void> _loadCampusIncidentZones() async {
+    if (mounted) {
+      setState(() {
+        _isLoadingCampusZones = true;
+        _campusMapError = null;
+      });
+    }
+
+    try {
+      final response = await Supabase.instance.client.rpc(
+        'get_mobile_campus_incident_zones',
+      );
+
+      if (response is! List) {
+        throw Exception('Unexpected campus map response.');
+      }
+
+      final zones = response
+          .whereType<Map>()
+          .map(
+            (row) => CampusIncidentZone.tryFromMap(
+              Map<String, dynamic>.from(row),
+            ),
+          )
+          .whereType<CampusIncidentZone>()
+          .toList();
+
+      zones.sort((a, b) {
+        const order = {'High': 0, 'Medium': 1, 'Low': 2};
+        final byLevel = (order[a.level] ?? 3).compareTo(order[b.level] ?? 3);
+        return byLevel != 0 ? byLevel : a.name.compareTo(b.name);
+      });
+
+      if (!mounted) return;
+
+      setState(() {
+        _campusZones = zones;
+        final generatedDates = zones
+            .map((zone) => zone.generatedAt)
+            .whereType<DateTime>()
+            .toList();
+        _campusMapUpdatedAt =
+            generatedDates.isEmpty ? null : generatedDates.first;
+        _isLoadingCampusZones = false;
+        _campusMapError = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        _isLoadingCampusZones = false;
+        _campusMapError = error.toString();
+      });
+    }
   }
 
   /// Loads the signed-in student's profile and their own incident count.
@@ -111,14 +252,14 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF7F9F8),
+      backgroundColor: AppColors.dashboardCanvas,
       body: SafeArea(
         bottom: false,
         child: Column(
           children: [
             Expanded(
               child: RefreshIndicator(
-                onRefresh: _loadDashboardData,
+                onRefresh: _refreshDashboard,
                 child: CustomScrollView(
                   physics: const AlwaysScrollableScrollPhysics(),
                   slivers: [
@@ -140,130 +281,250 @@ class _HomeScreenState extends State<HomeScreen> {
   // --------------------------------------------------
 
   Widget _buildHeader(BuildContext context) {
-    return SizedBox(
-      height: 335,
-      child: Stack(
+    return Container(
+      height: 205,
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            AppColors.dashboardPrimaryDark,
+            AppColors.dashboardPrimary,
+            Color(0xFF218B79),
+          ],
+        ),
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(30)),
+      ),
+      child: ClipRRect(
+        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(30)),
+        child: Stack(
+          children: [
+            Positioned(
+              top: -95,
+              right: -48,
+              child: Container(
+                width: 230,
+                height: 230,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.075),
+                    width: 30,
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              bottom: -95,
+              left: -55,
+              child: Container(
+                width: 190,
+                height: 190,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white.withValues(alpha: 0.045),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 20, 22, 22),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.13),
+                          borderRadius: BorderRadius.circular(30),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.22),
+                          ),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.shield_rounded,
+                              color: Color(0xFFE4F5EF),
+                              size: 14,
+                            ),
+                            SizedBox(width: 7),
+                            Text(
+                              'IIUM CAMPUS SAFETY',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 9,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.9,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Spacer(),
+                      Container(
+                        width: 49,
+                        height: 49,
+                        padding: const EdgeInsets.all(5),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.16),
+                              blurRadius: 14,
+                              offset: const Offset(0, 5),
+                            ),
+                          ],
+                        ),
+                        child: ClipOval(
+                          child: Image.asset(
+                            'assets/images/SecureU_logo.jpg',
+                            fit: BoxFit.contain,
+                            errorBuilder: (context, error, stackTrace) {
+                              return const Icon(
+                                Icons.shield_rounded,
+                                color: AppColors.dashboardPrimary,
+                                size: 27,
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 19),
+                  const Text(
+                    'Welcome back,',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: Color(0xFFD5E8E2),
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    _studentName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 24,
+                      height: 1.12,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                      letterSpacing: -0.65,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  const Text(
+                    'Your campus safety companion',
+                    style: TextStyle(fontSize: 11, color: Color(0xFFD5E8E2)),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // --------------------------------------------------
+  // 3D CAMPUS HERO
+  // --------------------------------------------------
+
+  Widget _buildCampusHeroCard() {
+    return Container(
+      height: 154,
+      decoration: BoxDecoration(
+        color: AppColors.dashboardMint,
+        borderRadius: BorderRadius.circular(23),
+        border: Border.all(color: const Color(0xFFD7EAE3)),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.dashboardPrimaryDark.withValues(alpha: 0.075),
+            blurRadius: 18,
+            offset: const Offset(0, 7),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Row(
         children: [
-          Positioned.fill(
-            child: Image.asset(
-              'assets/images/Dashboard_background1.png',
-              fit: BoxFit.cover,
-              alignment: Alignment.topCenter,
-              errorBuilder: (context, error, stackTrace) {
-                return Container(color: AppColors.lightTeal);
-              },
+          Expanded(
+            flex: 5,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(17, 15, 0, 15),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.8),
+                      borderRadius: BorderRadius.circular(30),
+                    ),
+                    child: const Text(
+                      'IIUM GOMBAK',
+                      style: TextStyle(
+                        color: AppColors.dashboardPrimary,
+                        fontSize: 8,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'Your campus,\nsafer together.',
+                    style: TextStyle(
+                      color: AppColors.dashboardInk,
+                      fontSize: 17,
+                      height: 1.12,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.35,
+                    ),
+                  ),
+                  const SizedBox(height: 7),
+                  const Text(
+                    'Stay aware. Stay connected.',
+                    style: TextStyle(
+                      color: AppColors.dashboardMuted,
+                      fontSize: 9,
+                      height: 1.25,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-
-          // Soft overlay to improve text readability.
-          Positioned.fill(
-            child: Container(color: Colors.white.withValues(alpha: 0.23)),
-          ),
-
-          Padding(
-            padding: const EdgeInsets.fromLTRB(22, 20, 22, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Welcome back 👋',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: AppColors.darkGreen,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          _studentName,
-                          style: const TextStyle(
-                            fontSize: 24,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.navy,
-                          ),
-                        ),
-                        const Text(
-                          'Your campus safety companion',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: AppColors.darkGreen,
-                          ),
-                        ),
-                      ],
+          Expanded(
+            flex: 6,
+            child: Padding(
+              padding: const EdgeInsets.only(right: 3, top: 4, bottom: 4),
+              child: Image.asset(
+                'assets/images/SecureU_Campus_3D.png',
+                fit: BoxFit.contain,
+                alignment: Alignment.centerRight,
+                errorBuilder: (context, error, stackTrace) {
+                  return const Center(
+                    child: Icon(
+                      Icons.account_balance_rounded,
+                      size: 76,
+                      color: AppColors.dashboardPrimary,
                     ),
-
-                    Container(
-                      width: 49,
-                      height: 49,
-                      padding: const EdgeInsets.all(5),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: AppColors.gold, width: 2),
-                      ),
-                      child: ClipOval(
-                        child: Image.asset(
-                          'assets/images/SecureU_logo.jpg',
-                          fit: BoxFit.contain,
-                          errorBuilder: (context, error, stackTrace) {
-                            return const Icon(
-                              Icons.shield_outlined,
-                              color: AppColors.teal,
-                            );
-                          },
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 23),
-
-                _buildTotalCasesCard(),
-
-                const SizedBox(height: 13),
-
-                Row(
-                  children: [
-                    Expanded(
-                      child: _buildActionButton(
-                        title: 'Submit Report',
-                        subtitle: 'Report an incident',
-                        icon: Icons.edit_document,
-                        color: AppColors.gold,
-                        onTap: () async {
-                          await Navigator.pushNamed(
-                            context,
-                            AppRoutes.incidentReporting,
-                          );
-                          if (mounted) {
-                            await _loadDashboardData();
-                          }
-                        },
-                      ),
-                    ),
-
-                    const SizedBox(width: 12),
-
-                    Expanded(
-                      child: _buildActionButton(
-                        title: 'Call OSEM',
-                        subtitle: 'Contact campus security',
-                        icon: Icons.phone_in_talk,
-                        color: AppColors.darkGreen,
-                        onTap: () {
-                          _callOsem(context);
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+                  );
+                },
+              ),
             ),
           ),
         ],
@@ -278,37 +539,46 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildTotalCasesCard() {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 13),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.teal.withValues(alpha: 0.15)),
+        color: AppColors.dashboardSurface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.dashboardBorder),
         boxShadow: [
           BoxShadow(
-            color: AppColors.darkGreen.withValues(alpha: 0.07),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
+            color: AppColors.dashboardPrimaryDark.withValues(alpha: 0.055),
+            blurRadius: 16,
+            offset: const Offset(0, 5),
           ),
         ],
       ),
       child: Row(
         children: [
           Container(
-            height: 45,
-            width: 45,
+            height: 50,
+            width: 50,
             decoration: BoxDecoration(
-              color: AppColors.lightTeal,
-              borderRadius: BorderRadius.circular(12),
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFFEAF7F2), Color(0xFFD5EDE4)],
+              ),
+              borderRadius: BorderRadius.circular(16),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.dashboardPrimary.withValues(alpha: 0.12),
+                  blurRadius: 8,
+                  offset: const Offset(0, 3),
+                ),
+              ],
             ),
             child: const Icon(
-              Icons.shield_outlined,
-              color: AppColors.teal,
-              size: 27,
+              Icons.assignment_turned_in_rounded,
+              color: AppColors.dashboardPrimary,
+              size: 26,
             ),
           ),
-
           const SizedBox(width: 13),
-
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -316,13 +586,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 const Text(
                   'TOTAL CASES SUBMITTED',
                   style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.black54,
-                    letterSpacing: 0.5,
+                    fontSize: 9,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.dashboardMuted,
+                    letterSpacing: 0.8,
                   ),
                 ),
-                const SizedBox(height: 3),
+                const SizedBox(height: 2),
                 Text(
                   _isLoadingDashboard
                       ? '...'
@@ -330,22 +600,39 @@ class _HomeScreenState extends State<HomeScreen> {
                       ? '—'
                       : '$_totalCases',
                   style: const TextStyle(
-                    fontSize: 25,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.darkGreen,
+                    fontSize: 28,
+                    height: 1.05,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.dashboardInk,
+                    letterSpacing: -0.8,
                   ),
                 ),
+                const SizedBox(height: 3),
                 Text(
                   _dashboardError != null
                       ? 'Unable to load reports. Pull down to retry.'
                       : 'Your submitted incident reports',
-                  style: const TextStyle(fontSize: 10, color: Colors.black54),
+                  style: const TextStyle(
+                    fontSize: 10,
+                    color: AppColors.dashboardMuted,
+                  ),
                 ),
               ],
             ),
           ),
-
-          const Icon(Icons.trending_up, color: AppColors.teal, size: 23),
+          Container(
+            height: 37,
+            width: 37,
+            decoration: BoxDecoration(
+              color: AppColors.dashboardMint,
+              borderRadius: BorderRadius.circular(13),
+            ),
+            child: const Icon(
+              Icons.trending_up_rounded,
+              color: AppColors.dashboardPrimary,
+              size: 20,
+            ),
+          ),
         ],
       ),
     );
@@ -358,48 +645,83 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildActionButton({
     required String title,
     required String subtitle,
-    required IconData icon,
-    required Color color,
+    required String imageAsset,
+    required IconData fallbackIcon,
+    required Color accent,
     required VoidCallback onTap,
   }) {
     return Material(
-      color: color,
-      borderRadius: BorderRadius.circular(14),
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(22),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          height: 75,
-          padding: const EdgeInsets.symmetric(horizontal: 11),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 12,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      subtitle,
-                      style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 9,
-                      ),
-                    ),
-                  ],
-                ),
+        borderRadius: BorderRadius.circular(22),
+        splashColor: accent.withValues(alpha: 0.07),
+        highlightColor: accent.withValues(alpha: 0.035),
+        child: Ink(
+          height: 158,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(
+              color: const Color(0xFFEAF0EC),
+              width: 1,
+            ),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x100D3D35),
+                blurRadius: 16,
+                offset: Offset(0, 6),
               ),
-
-              Icon(icon, color: Colors.white, size: 25),
             ],
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(8, 7, 8, 12),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                SizedBox(
+                  width: 96,
+                  height: 96,
+                  child: Image.asset(
+                    imageAsset,
+                    fit: BoxFit.contain,
+                    errorBuilder: (context, error, stackTrace) {
+                      return Icon(
+                        fallbackIcon,
+                        color: accent,
+                        size: 42,
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: AppColors.dashboardInk,
+                    fontSize: 12.2,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.1,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  subtitle,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: AppColors.dashboardMuted,
+                    fontSize: 9.2,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -412,20 +734,71 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildDashboardContent(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 21, 18, 20),
+      padding: const EdgeInsets.fromLTRB(18, 17, 18, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          _buildCampusHeroCard(),
+
+          const SizedBox(height: 14),
+
+          _buildTotalCasesCard(),
+
+          const SizedBox(height: 23),
+
+          _buildSectionHeading(
+            'Quick actions',
+            'Everything you need, one tap away.',
+          ),
+
+          const SizedBox(height: 12),
+
+          Row(
+            children: [
+              Expanded(
+                child: _buildActionButton(
+                  title: 'Submit Report',
+                  subtitle: 'Report an incident',
+                  imageAsset: 'assets/images/secureu_report_3d.png',
+                  fallbackIcon: Icons.edit_document,
+                  accent: const Color(0xFF966A16),
+                  onTap: () async {
+                    await Navigator.pushNamed(
+                      context,
+                      AppRoutes.incidentReporting,
+                    );
+                    if (mounted) {
+                      await _refreshDashboard();
+                    }
+                  },
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _buildActionButton(
+                  title: 'Call OSEM',
+                  subtitle: 'Contact campus security',
+                  imageAsset: 'assets/images/secureu_call_3d.png',
+                  fallbackIcon: Icons.phone_in_talk_rounded,
+                  accent: AppColors.dashboardPrimary,
+                  onTap: () => _callOsem(context),
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 24),
+
           _buildSectionHeading(
             'Campus Safety Map',
-            'Explore the IIUM Gombak campus',
+            'See reported incident concentration by campus area.',
           ),
 
           const SizedBox(height: 12),
 
           _buildRealCampusMap(),
 
-          const SizedBox(height: 23),
+          const SizedBox(height: 24),
 
           _buildSectionHeading(
             'Campus Announcements',
@@ -434,73 +807,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
           const SizedBox(height: 12),
 
-          Material(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(15),
-            child: InkWell(
-              onTap: () =>
-                  Navigator.pushNamed(context, AppRoutes.announcements),
-              borderRadius: BorderRadius.circular(15),
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(15),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(15),
-                  border: Border.all(
-                    color: AppColors.teal.withValues(alpha: 0.18),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 45,
-                      height: 45,
-                      decoration: BoxDecoration(
-                        color: AppColors.lightGold,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Icon(
-                        Icons.campaign_rounded,
-                        color: AppColors.darkGreen,
-                        size: 25,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Campus Safety Updates',
-                            style: TextStyle(
-                              color: AppColors.darkGreen,
-                              fontSize: 13,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          SizedBox(height: 4),
-                          Text(
-                            'View the latest announcements and alerts.',
-                            style: TextStyle(
-                              color: Colors.black54,
-                              fontSize: 10,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const Icon(
-                      Icons.arrow_forward_ios_rounded,
-                      color: AppColors.teal,
-                      size: 16,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+          _buildAnnouncementsCard(),
 
-          const SizedBox(height: 23),
+          const SizedBox(height: 24),
 
           _buildSectionHeading(
             'Campus Security',
@@ -517,6 +826,132 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Widget _buildAnnouncementsCard() {
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(23),
+      child: InkWell(
+        onTap: () => Navigator.pushNamed(context, AppRoutes.announcements),
+        borderRadius: BorderRadius.circular(23),
+        child: Ink(
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color(0xFFEAF6F0),
+                Color(0xFFF8F7EF),
+              ],
+            ),
+            borderRadius: BorderRadius.circular(23),
+            border: Border.all(
+              color: const Color(0xFFDCEBE3),
+              width: 1,
+            ),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x100D3D35),
+                blurRadius: 17,
+                offset: Offset(0, 7),
+              ),
+            ],
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 14, 10),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 88,
+                  height: 88,
+                  child: Image.asset(
+                    'assets/images/secureu_announcement_3d.png',
+                    fit: BoxFit.contain,
+                    errorBuilder: (context, error, stackTrace) {
+                      return const Icon(
+                        Icons.campaign_rounded,
+                        color: Color(0xFF966A16),
+                        size: 42,
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFD8EEE4),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: const Text(
+                          'OSEM  •  CAMPUS NOTICE',
+                          style: TextStyle(
+                            color: AppColors.dashboardPrimaryDark,
+                            fontSize: 8,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.45,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 7),
+                      const Text(
+                        'Campus Safety Updates',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: AppColors.dashboardInk,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.1,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Stay informed about the latest campus notices and alerts.',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: AppColors.dashboardMuted,
+                          fontSize: 9.2,
+                          height: 1.3,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  width: 35,
+                  height: 35,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.88),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: const Color(0xFFDCEBE3),
+                    ),
+                  ),
+                  child: const Icon(
+                    Icons.arrow_forward_rounded,
+                    color: AppColors.dashboardPrimary,
+                    size: 19,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildSectionHeading(String title, String subtitle) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -524,22 +959,23 @@ class _HomeScreenState extends State<HomeScreen> {
         Text(
           title,
           style: const TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            color: AppColors.darkGreen,
+            fontSize: 17,
+            fontWeight: FontWeight.w800,
+            color: AppColors.dashboardInk,
+            letterSpacing: -0.25,
           ),
         ),
-        const SizedBox(height: 3),
+        const SizedBox(height: 4),
         Text(
           subtitle,
-          style: const TextStyle(fontSize: 11, color: Colors.black54),
+          style: const TextStyle(fontSize: 11, color: AppColors.dashboardMuted),
         ),
       ],
     );
   }
 
   Future<void> _callOsem(BuildContext context) async {
-    final Uri phoneUri = Uri(scheme: 'tel', path: '+60364215555');
+    final Uri phoneUri = Uri(scheme: 'tel', path: '+60364215554');
 
     try {
       final bool launched = await launchUrl(phoneUri);
@@ -563,117 +999,436 @@ class _HomeScreenState extends State<HomeScreen> {
   // --------------------------------------------------
 
   Widget _buildRealCampusMap() {
-    return Container(
-      height: 225,
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: AppColors.lightTeal,
-        borderRadius: BorderRadius.circular(17),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.07),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Stack(
-        children: [
-          FlutterMap(
-            options: const MapOptions(
-              initialCenter: campusLocation,
-              initialZoom: 15,
-              minZoom: 12,
-              maxZoom: 19,
-            ),
-            children: [
-              TileLayer(
-                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                userAgentPackageName: 'com.example.secure_u',
-              ),
-
-              MarkerLayer(
-                markers: [
-                  Marker(
-                    point: campusLocation,
-                    width: 115,
-                    height: 65,
-                    child: Column(
-                      children: [
-                        const Icon(
-                          Icons.location_on,
-                          color: AppColors.sosRed,
-                          size: 35,
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: const Text(
-                            'IIUM Gombak',
-                            style: TextStyle(
-                              fontSize: 9,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.darkGreen,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          height: 300,
+          width: double.infinity,
+          decoration: BoxDecoration(
+            color: AppColors.dashboardSurface,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: AppColors.dashboardBorder),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.dashboardPrimaryDark.withValues(alpha: 0.085),
+                blurRadius: 20,
+                offset: const Offset(0, 7),
               ),
             ],
           ),
-
-          // Map title
-          Positioned(
-            top: 10,
-            left: 10,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(8),
+          clipBehavior: Clip.antiAlias,
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: FlutterMap(
+                  options: const MapOptions(
+                    initialCenter: campusLocation,
+                    initialZoom: 14.8,
+                    minZoom: 12.5,
+                    maxZoom: 19,
+                  ),
+                  children: [
+                    TileLayer(
+                      urlTemplate:
+                          'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                      userAgentPackageName: 'com.example.secure_u',
+                    ),
+                    if (_campusZones.isNotEmpty)
+                      MarkerLayer(
+                        markers: _campusZones.map((zone) {
+                          return Marker(
+                            point: zone.point,
+                            width: 30,
+                            height: 30,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () => _showCampusZoneDetails(zone),
+                              child: Center(
+                                child: Container(
+                                  width: 19,
+                                  height: 19,
+                                  decoration: BoxDecoration(
+                                    color: zone.color,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: Colors.white,
+                                      width: 2.5,
+                                    ),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withValues(
+                                          alpha: 0.22,
+                                        ),
+                                        blurRadius: 5,
+                                        offset: const Offset(0, 2),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                  ],
+                ),
               ),
-              child: const Row(
-                children: [
-                  Icon(Icons.map_outlined, color: AppColors.teal, size: 16),
-                  SizedBox(width: 5),
-                  Text(
-                    'IIUM Campus',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.darkGreen,
+
+              // Dashboard-style map heading.
+              Positioned(
+                top: 12,
+                left: 12,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Colors.white, Color(0xFFF0F8F5)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.dashboardBorder),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.dashboardPrimaryDark.withValues(
+                          alpha: 0.10,
+                        ),
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.map_rounded,
+                        color: AppColors.dashboardPrimary,
+                        size: 17,
+                      ),
+                      SizedBox(width: 7),
+                      Text(
+                        'CAMPUS INCIDENT MAP',
+                        style: TextStyle(
+                          fontSize: 9,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.55,
+                          color: AppColors.dashboardPrimaryDark,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              // Loading/error/empty-data message.
+              if (_campusZones.isEmpty)
+                Positioned(
+                  left: 12,
+                  right: 12,
+                  bottom: 42,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.96),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.dashboardBorder),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          _isLoadingCampusZones
+                              ? Icons.hourglass_top_rounded
+                              : Icons.info_outline_rounded,
+                          color: AppColors.dashboardPrimary,
+                          size: 17,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _isLoadingCampusZones
+                                ? 'Loading campus incident areas…'
+                                : _campusMapError != null
+                                    ? 'Incident area data is unavailable. Please try refreshing.'
+                                    : 'No aggregated campus-area data is available yet.',
+                            style: const TextStyle(
+                              color: AppColors.dashboardInk,
+                              fontSize: 9,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        if (_campusMapError != null)
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                              minWidth: 30,
+                              minHeight: 30,
+                            ),
+                            onPressed: _loadCampusIncidentZones,
+                            icon: const Icon(
+                              Icons.refresh_rounded,
+                              color: AppColors.dashboardPrimary,
+                              size: 18,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
-                ],
-              ),
-            ),
-          ),
+                ),
 
-          // Map attribution
-          Positioned(
-            bottom: 5,
-            right: 7,
-            child: Container(
-              color: Colors.white.withValues(alpha: 0.85),
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-              child: const Text(
-                '© OpenStreetMap contributors',
-                style: TextStyle(fontSize: 8, color: Colors.black87),
+              // Data period label.
+              Positioned(
+                left: 12,
+                bottom: 12,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.96),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppColors.dashboardBorder),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.dashboardPrimaryDark.withValues(
+                          alpha: 0.10,
+                        ),
+                        blurRadius: 8,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.calendar_month_rounded,
+                        color: AppColors.dashboardPrimary,
+                        size: 14,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Reported patterns · last 90 days',
+                        style: const TextStyle(
+                          fontSize: 8,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.dashboardInk,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
+
+              // Keep the required OpenStreetMap attribution visible.
+              Positioned(
+                bottom: 5,
+                right: 7,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.90),
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  child: const Text(
+                    '© OpenStreetMap contributors',
+                    style: TextStyle(fontSize: 7, color: Colors.black87),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 14,
+          runSpacing: 9,
+          children: [
+            _buildMapLegendItem(
+              const Color(0xFFD0362C),
+              'Higher concentration',
+            ),
+            _buildMapLegendItem(
+              const Color(0xFFE4A52F),
+              'Moderate concentration',
+            ),
+            _buildMapLegendItem(
+              const Color(0xFF269B72),
+              'Lower concentration',
+            ),
+          ],
+        ),
+        const SizedBox(height: 9),
+        Text(
+          _campusMapUpdatedAt == null
+              ? 'Area-level report patterns only. Individual reports and exact student locations are not shown.'
+              : 'Area-level report patterns only. Updated ${_formatCampusMapDate(_campusMapUpdatedAt!)}. Individual reports and exact student locations are not shown.',
+          style: const TextStyle(
+            color: AppColors.dashboardMuted,
+            fontSize: 9,
+            height: 1.4,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMapLegendItem(Color color, String label) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 9,
+          height: 9,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 5),
+        Text(
+          label,
+          style: const TextStyle(
+            color: AppColors.dashboardMuted,
+            fontSize: 9,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    );
+  }
+
+  String _formatCampusMapDate(DateTime date) {
+    final local = date.toLocal();
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    return '${local.day} ${months[local.month - 1]} ${local.year}';
+  }
+
+  void _showCampusZoneDetails(CampusIncidentZone zone) {
+    final trend = zone.change == null
+        ? 'Recent trend is not available.'
+        : zone.change! > 0
+            ? 'Reports increased by ${zone.change}% compared with the previous 30-day period.'
+            : zone.change! < 0
+                ? 'Reports decreased by ${zone.change!.abs()}% compared with the previous 30-day period.'
+                : 'Report activity was unchanged compared with the previous 30-day period.';
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: false,
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Container(
+            margin: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: AppColors.dashboardBorder),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.dashboardPrimaryDark.withValues(alpha: 0.12),
+                  blurRadius: 20,
+                  offset: const Offset(0, 5),
+                ),
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        zone.name,
+                        style: const TextStyle(
+                          color: AppColors.dashboardInk,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.pop(sheetContext),
+                      icon: const Icon(Icons.close_rounded),
+                      color: AppColors.dashboardMuted,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 5),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: zone.color.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: zone.color.withValues(alpha: 0.30),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 9,
+                        height: 9,
+                        decoration: BoxDecoration(
+                          color: zone.color,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 7),
+                      Text(
+                        zone.concentrationLabel,
+                        style: TextStyle(
+                          color: zone.color,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  trend,
+                  style: const TextStyle(
+                    color: AppColors.dashboardMuted,
+                    fontSize: 11,
+                    height: 1.45,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'This is an aggregated area-level indicator based on reported incidents. It is not a live emergency alert or a measure of an individual person’s safety.',
+                  style: TextStyle(
+                    color: AppColors.dashboardMuted,
+                    fontSize: 10,
+                    height: 1.4,
+                  ),
+                ),
+              ],
             ),
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -684,21 +1439,31 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildOsemCard() {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(15),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.lightGold,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.gold.withValues(alpha: 0.35)),
+        color: AppColors.dashboardSurface,
+        borderRadius: BorderRadius.circular(19),
+        border: Border.all(color: AppColors.dashboardBorder),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.dashboardPrimaryDark.withValues(alpha: 0.05),
+            blurRadius: 14,
+            offset: const Offset(0, 5),
+          ),
+        ],
       ),
       child: Row(
         children: [
           Container(
-            height: 67,
-            width: 67,
-            padding: const EdgeInsets.all(4),
-            decoration: const BoxDecoration(
-              color: Colors.white,
+            height: 64,
+            width: 64,
+            padding: const EdgeInsets.all(5),
+            decoration: BoxDecoration(
+              color: AppColors.dashboardGoldLight,
               shape: BoxShape.circle,
+              border: Border.all(
+                color: AppColors.dashboardGold.withValues(alpha: 0.35),
+              ),
             ),
             child: ClipOval(
               child: Image.asset(
@@ -706,43 +1471,83 @@ class _HomeScreenState extends State<HomeScreen> {
                 fit: BoxFit.contain,
                 errorBuilder: (context, error, stackTrace) {
                   return const Icon(
-                    Icons.shield,
-                    color: AppColors.teal,
-                    size: 35,
+                    Icons.shield_rounded,
+                    color: AppColors.dashboardPrimary,
+                    size: 34,
                   );
                 },
               ),
             ),
           ),
-
           const SizedBox(width: 13),
-
-          const Expanded(
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                const Text(
                   'Office of Security Management',
                   style: TextStyle(
                     fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.darkGreen,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.dashboardInk,
                   ),
                 ),
-
-                SizedBox(height: 4),
-
-                Text(
+                const SizedBox(height: 5),
+                const Text(
                   'IIUM Auxiliary Police\n'
                   'International Islamic University Malaysia\n'
                   'Jalan Gombak, 53100 Kuala Lumpur',
                   style: TextStyle(
                     fontSize: 10,
                     height: 1.5,
-                    color: Colors.black87,
+                    color: AppColors.dashboardMuted,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.dashboardMint,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.phone_rounded,
+                        size: 14,
+                        color: AppColors.dashboardPrimary,
+                      ),
+                      SizedBox(width: 6),
+                      Text(
+                        '03-6421 5554',
+                        style: TextStyle(
+                          fontSize: 10.2,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.dashboardPrimary,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
+            ),
+          ),
+          const SizedBox(width: 5),
+          Container(
+            height: 34,
+            width: 34,
+            decoration: BoxDecoration(
+              color: AppColors.dashboardMint,
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: const Icon(
+              Icons.verified_user_rounded,
+              color: AppColors.dashboardPrimary,
+              size: 18,
             ),
           ),
         ],
@@ -756,15 +1561,15 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildBottomNavigation(BuildContext context) {
     return Container(
-      height: 73,
-      padding: const EdgeInsets.fromLTRB(9, 7, 9, 9),
+      height: 88,
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.dashboardSurface,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.08),
-            blurRadius: 12,
-            offset: const Offset(0, -3),
+            color: AppColors.dashboardPrimaryDark.withValues(alpha: 0.09),
+            blurRadius: 20,
+            offset: const Offset(0, -5),
           ),
         ],
       ),
@@ -773,10 +1578,11 @@ class _HomeScreenState extends State<HomeScreen> {
         alignment: Alignment.topCenter,
         children: [
           Container(
-            height: 55,
+            height: 62,
             decoration: BoxDecoration(
-              color: AppColors.gold,
-              borderRadius: BorderRadius.circular(16),
+              color: AppColors.dashboardSurface,
+              borderRadius: BorderRadius.circular(21),
+              border: Border.all(color: AppColors.dashboardBorder),
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -787,39 +1593,30 @@ class _HomeScreenState extends State<HomeScreen> {
                   active: true,
                   onTap: () {},
                 ),
-
                 _navItem(
                   icon: Icons.description_outlined,
                   label: 'Reports',
                   onTap: () =>
                       Navigator.pushNamed(context, AppRoutes.myReports),
                 ),
-
-                const SizedBox(width: 55),
-
+                const SizedBox(width: 62),
                 _navItem(
-                  icon: Icons.notifications_none,
+                  icon: Icons.notifications_none_rounded,
                   label: 'Alerts',
                   onTap: () =>
                       Navigator.pushNamed(context, AppRoutes.notifications),
                 ),
-
                 _navItem(
-                  icon: Icons.person_outline,
+                  icon: Icons.person_outline_rounded,
                   label: 'Profile',
                   onTap: () => Navigator.pushNamed(context, AppRoutes.profile),
                 ),
               ],
             ),
           ),
-
           Positioned(
-            top: -12,
-            child: HoldToSosButton(
-              onActivated: () {
-                _showSosDialog(context);
-              },
-            ),
+            top: -14,
+            child: HoldToSosButton(onActivated: () => _showSosDialog(context)),
           ),
         ],
       ),
@@ -832,27 +1629,27 @@ class _HomeScreenState extends State<HomeScreen> {
     required VoidCallback onTap,
     bool active = false,
   }) {
+    final itemColor = active
+        ? AppColors.dashboardPrimary
+        : AppColors.dashboardMuted;
+
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(13),
       child: SizedBox(
-        width: 55,
-        height: 55,
+        width: 57,
+        height: 60,
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(
-              icon,
-              size: 21,
-              color: active ? AppColors.darkGreen : Colors.white,
-            ),
-            const SizedBox(height: 2),
+            Icon(icon, size: 21, color: itemColor),
+            const SizedBox(height: 3),
             Text(
               label,
               style: TextStyle(
                 fontSize: 9,
-                fontWeight: active ? FontWeight.bold : FontWeight.normal,
-                color: active ? AppColors.darkGreen : Colors.white,
+                fontWeight: active ? FontWeight.w800 : FontWeight.w500,
+                color: itemColor,
               ),
             ),
           ],
@@ -941,14 +1738,23 @@ class _HoldToSosButtonState extends State<HoldToSosButton> {
         height: 65,
         width: 65,
         decoration: BoxDecoration(
-          color: const Color(0xFFB00020),
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFFFF5361), Color(0xFFB00020), Color(0xFF7D0018)],
+          ),
           shape: BoxShape.circle,
-          border: Border.all(color: Colors.white, width: 3),
+          border: Border.all(color: Colors.white, width: 4),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.2),
-              blurRadius: 8,
-              offset: const Offset(0, 3),
+              color: const Color(0xFF8E001C).withValues(alpha: 0.34),
+              blurRadius: 15,
+              offset: const Offset(0, 7),
+            ),
+            BoxShadow(
+              color: Colors.white.withValues(alpha: 0.35),
+              blurRadius: 2,
+              offset: const Offset(0, -1),
             ),
           ],
         ),
