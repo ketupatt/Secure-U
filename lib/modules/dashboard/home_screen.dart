@@ -10,7 +10,6 @@ import '../../modules/sos/sos_screen.dart';
 import '../../core/app_colors.dart';
 import '../../core/app_routes.dart';
 
-
 /// Aggregated campus-area incident data shared with the OSEM web dashboard.
 /// These are area centroids and relative concentration levels, not exact
 /// incident coordinates or individual report records.
@@ -77,8 +76,6 @@ class CampusIncidentZone {
         return 'Lower concentration';
     }
   }
-
-
 }
 
 class HomeScreen extends StatefulWidget {
@@ -109,10 +106,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _refreshDashboard() async {
-    await Future.wait([
-      _loadDashboardData(),
-      _loadCampusIncidentZones(),
-    ]);
+    await Future.wait([_loadDashboardData(), _loadCampusIncidentZones()]);
   }
 
   /// Loads only the aggregated area-level zone data exposed by a restricted
@@ -137,9 +131,8 @@ class _HomeScreenState extends State<HomeScreen> {
       final zones = response
           .whereType<Map>()
           .map(
-            (row) => CampusIncidentZone.tryFromMap(
-              Map<String, dynamic>.from(row),
-            ),
+            (row) =>
+                CampusIncidentZone.tryFromMap(Map<String, dynamic>.from(row)),
           )
           .whereType<CampusIncidentZone>()
           .toList();
@@ -158,8 +151,9 @@ class _HomeScreenState extends State<HomeScreen> {
             .map((zone) => zone.generatedAt)
             .whereType<DateTime>()
             .toList();
-        _campusMapUpdatedAt =
-            generatedDates.isEmpty ? null : generatedDates.first;
+        _campusMapUpdatedAt = generatedDates.isEmpty
+            ? null
+            : generatedDates.first;
         _isLoadingCampusZones = false;
         _campusMapError = null;
       });
@@ -647,81 +641,62 @@ class _HomeScreenState extends State<HomeScreen> {
     required String subtitle,
     required String imageAsset,
     required IconData fallbackIcon,
-    required Color accent,
     required VoidCallback onTap,
+    bool highlighted = false,
   }) {
+    final radius = BorderRadius.circular(15);
+    // Green for Submit report (highlighted), red for Call OSEM.
+    final tint = highlighted
+        ? AppColors.dashboardMint
+        : const Color(0xFFFBECEC);
+    final accent = highlighted
+        ? AppColors.dashboardPrimaryDark
+        : const Color(0xFF8E1F1F);
+
     return Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(22),
+      color: tint,
+      borderRadius: radius,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(22),
-        splashColor: accent.withValues(alpha: 0.07),
-        highlightColor: accent.withValues(alpha: 0.035),
-        child: Ink(
-          height: 158,
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(
-              color: const Color(0xFFEAF0EC),
-              width: 1,
-            ),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x100D3D35),
-                blurRadius: 16,
-                offset: Offset(0, 6),
+        borderRadius: radius,
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Image.asset(
+                    imageAsset,
+                    width: 40,
+                    height: 40,
+                    fit: BoxFit.contain,
+                    errorBuilder: (context, error, stackTrace) =>
+                        Icon(fallbackIcon, color: accent, size: 30),
+                  ),
+                  Icon(Icons.chevron_right_rounded, color: accent, size: 22),
+                ],
+              ),
+              const SizedBox(height: 7),
+              Text(
+                title,
+                style: const TextStyle(
+                  color: AppColors.dashboardInk,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                style: const TextStyle(
+                  color: AppColors.dashboardMuted,
+                  fontSize: 10.5,
+                  height: 1.3,
+                ),
               ),
             ],
-          ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(8, 7, 8, 12),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                SizedBox(
-                  width: 96,
-                  height: 96,
-                  child: Image.asset(
-                    imageAsset,
-                    fit: BoxFit.contain,
-                    errorBuilder: (context, error, stackTrace) {
-                      return Icon(
-                        fallbackIcon,
-                        color: accent,
-                        size: 42,
-                      );
-                    },
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  title,
-                  textAlign: TextAlign.center,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: AppColors.dashboardInk,
-                    fontSize: 12.2,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.1,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  subtitle,
-                  textAlign: TextAlign.center,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: AppColors.dashboardMuted,
-                    fontSize: 9.2,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
-            ),
           ),
         ),
       ),
@@ -753,38 +728,55 @@ class _HomeScreenState extends State<HomeScreen> {
 
           const SizedBox(height: 12),
 
-          Row(
-            children: [
-              Expanded(
-                child: _buildActionButton(
-                  title: 'Submit Report',
-                  subtitle: 'Report an incident',
-                  imageAsset: 'assets/images/secureu_report_3d.png',
-                  fallbackIcon: Icons.edit_document,
-                  accent: const Color(0xFF966A16),
-                  onTap: () async {
-                    await Navigator.pushNamed(
-                      context,
-                      AppRoutes.incidentReporting,
-                    );
-                    if (mounted) {
-                      await _refreshDashboard();
-                    }
-                  },
+          Container(
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(
+              color: AppColors.dashboardSurface,
+              borderRadius: BorderRadius.circular(20),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x140D3D35),
+                  blurRadius: 20,
+                  offset: Offset(0, 8),
                 ),
+              ],
+            ),
+            // Keeps both tiles the same height.
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: _buildActionButton(
+                      title: 'Submit report',
+                      subtitle: 'Report an incident',
+                      imageAsset: 'assets/images/secureu_report_3d.png',
+                      fallbackIcon: Icons.edit_document,
+                      highlighted: true,
+                      onTap: () async {
+                        await Navigator.pushNamed(
+                          context,
+                          AppRoutes.incidentReporting,
+                        );
+                        if (mounted) {
+                          await _refreshDashboard();
+                        }
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: _buildActionButton(
+                      title: 'Call OSEM',
+                      subtitle: 'Contact campus security',
+                      imageAsset: 'assets/images/secureu_call_3d.png',
+                      fallbackIcon: Icons.phone_in_talk_rounded,
+                      onTap: () => _callOsem(context),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _buildActionButton(
-                  title: 'Call OSEM',
-                  subtitle: 'Contact campus security',
-                  imageAsset: 'assets/images/secureu_call_3d.png',
-                  fallbackIcon: Icons.phone_in_talk_rounded,
-                  accent: AppColors.dashboardPrimary,
-                  onTap: () => _callOsem(context),
-                ),
-              ),
-            ],
+            ),
           ),
 
           const SizedBox(height: 24),
@@ -838,16 +830,10 @@ class _HomeScreenState extends State<HomeScreen> {
             gradient: const LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: [
-                Color(0xFFEAF6F0),
-                Color(0xFFF8F7EF),
-              ],
+              colors: [Color(0xFFEAF6F0), Color(0xFFF8F7EF)],
             ),
             borderRadius: BorderRadius.circular(23),
-            border: Border.all(
-              color: const Color(0xFFDCEBE3),
-              width: 1,
-            ),
+            border: Border.all(color: const Color(0xFFDCEBE3), width: 1),
             boxShadow: const [
               BoxShadow(
                 color: Color(0x100D3D35),
@@ -934,9 +920,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   decoration: BoxDecoration(
                     color: Colors.white.withValues(alpha: 0.88),
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: const Color(0xFFDCEBE3),
-                    ),
+                    border: Border.all(color: const Color(0xFFDCEBE3)),
                   ),
                   child: const Icon(
                     Icons.arrow_forward_rounded,
@@ -1156,8 +1140,8 @@ class _HomeScreenState extends State<HomeScreen> {
                             _isLoadingCampusZones
                                 ? 'Loading campus incident areas…'
                                 : _campusMapError != null
-                                    ? 'Incident area data is unavailable. Please try refreshing.'
-                                    : 'No aggregated campus-area data is available yet.',
+                                ? 'Incident area data is unavailable. Please try refreshing.'
+                                : 'No aggregated campus-area data is available yet.',
                             style: const TextStyle(
                               color: AppColors.dashboardInk,
                               fontSize: 9,
@@ -1265,10 +1249,7 @@ class _HomeScreenState extends State<HomeScreen> {
               const Color(0xFFE4A52F),
               'Moderate concentration',
             ),
-            _buildMapLegendItem(
-              const Color(0xFF269B72),
-              'Lower concentration',
-            ),
+            _buildMapLegendItem(const Color(0xFF269B72), 'Lower concentration'),
           ],
         ),
         const SizedBox(height: 9),
@@ -1311,8 +1292,18 @@ class _HomeScreenState extends State<HomeScreen> {
   String _formatCampusMapDate(DateTime date) {
     final local = date.toLocal();
     const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
     ];
     return '${local.day} ${months[local.month - 1]} ${local.year}';
   }
@@ -1321,10 +1312,10 @@ class _HomeScreenState extends State<HomeScreen> {
     final trend = zone.change == null
         ? 'Recent trend is not available.'
         : zone.change! > 0
-            ? 'Reports increased by ${zone.change}% compared with the previous 30-day period.'
-            : zone.change! < 0
-                ? 'Reports decreased by ${zone.change!.abs()}% compared with the previous 30-day period.'
-                : 'Report activity was unchanged compared with the previous 30-day period.';
+        ? 'Reports increased by ${zone.change}% compared with the previous 30-day period.'
+        : zone.change! < 0
+        ? 'Reports decreased by ${zone.change!.abs()}% compared with the previous 30-day period.'
+        : 'Report activity was unchanged compared with the previous 30-day period.';
 
     showModalBottomSheet<void>(
       context: context,
