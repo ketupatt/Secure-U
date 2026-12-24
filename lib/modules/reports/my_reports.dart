@@ -100,37 +100,35 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
     return code.replaceAll('_', ' ');
   }
 
- 
-String _displayStatus(String status) {
-  final normalized = status
-      .trim()
-      .toLowerCase()
-      .replaceAll('-', '_')
-      .replaceAll(' ', '_');
+  String _displayStatus(String status) {
+    final normalized = status
+        .trim()
+        .toLowerCase()
+        .replaceAll('-', '_')
+        .replaceAll(' ', '_');
 
-  switch (normalized) {
-    case 'submitted':
-    case 'pending':
-      return 'Pending';
+    switch (normalized) {
+      case 'submitted':
+      case 'pending':
+        return 'Pending';
 
-    case 'under_review':
-      return 'Under Review';
+      case 'under_review':
+        return 'Under Review';
 
-    case 'in_progress':
-      return 'In Progress';
+      case 'in_progress':
+        return 'In Progress';
 
-    case 'resolved':
-    case 'closed':
-      return 'Resolved';
+      case 'resolved':
+      case 'closed':
+        return 'Resolved';
 
-    case 'rejected':
-      return 'Rejected';
+      case 'rejected':
+        return 'Rejected';
 
-    default:
-      return status.trim();
+      default:
+        return status.trim();
+    }
   }
-}
-
 
   @override
   void dispose() {
@@ -264,59 +262,149 @@ String _displayStatus(String status) {
 
   // HEADER
 
+  // HEADER
+
   Widget _buildHeader() {
     return Container(
       width: double.infinity,
-      color: Colors.black,
-      padding: const EdgeInsets.fromLTRB(22, 25, 22, 23),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      clipBehavior: Clip.antiAlias,
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF1F4540), Color(0xFF33716A), Color(0xFF448A7C)],
+        ),
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(32)),
+      ),
+      child: Stack(
         children: [
-          const Text(
-            'My Reports History',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 22,
-              fontWeight: FontWeight.bold,
+          // Decorative circles
+          Positioned(
+            top: -70,
+            right: -50,
+            child: Container(
+              width: 200,
+              height: 200,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.07),
+                  width: 30,
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            bottom: -80,
+            left: -50,
+            child: Container(
+              width: 180,
+              height: 180,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.black.withValues(alpha: 0.07),
+              ),
             ),
           ),
 
-          const SizedBox(height: 20),
-
-          Container(
-            height: 46,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: TextField(
-              controller: _searchController,
-              onChanged: (_) => setState(() {}),
-              style: const TextStyle(fontSize: 13),
-              decoration: InputDecoration(
-                hintText: 'Search by title or case ID',
-                hintStyle: const TextStyle(color: Colors.grey, fontSize: 12),
-                prefixIcon: const Icon(
-                  Icons.search,
-                  color: Colors.grey,
-                  size: 21,
-                ),
-                suffixIcon: _searchController.text.isNotEmpty
-                    ? IconButton(
-                        onPressed: () {
-                          _searchController.clear();
-                          setState(() {});
-                        },
-                        icon: const Icon(
-                          Icons.close,
-                          color: Colors.grey,
-                          size: 18,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 20, 22, 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.25),
                         ),
-                      )
-                    : null,
-                border: InputBorder.none,
-                contentPadding: const EdgeInsets.symmetric(vertical: 12),
-              ),
+                      ),
+                      child: const Row(
+                        children: [
+                          Icon(Icons.shield, color: Colors.white, size: 13),
+                          SizedBox(width: 7),
+                          Text(
+                            'IIUM CAMPUS SAFETY',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.8,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const CircleAvatar(
+                      radius: 24,
+                      backgroundColor: Colors.white,
+                      child: Icon(Icons.shield_outlined, color: _teal),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                const Text(
+                  'My Reports History',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 24,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Track the status of your reports',
+                  style: TextStyle(color: Colors.white70, fontSize: 12),
+                ),
+                const SizedBox(height: 16),
+                Container(
+                  height: 46,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: TextField(
+                    controller: _searchController,
+                    onChanged: (_) => setState(() {}),
+                    style: const TextStyle(fontSize: 13),
+                    decoration: InputDecoration(
+                      hintText: 'Search by title or case ID',
+                      hintStyle: const TextStyle(
+                        color: Colors.grey,
+                        fontSize: 12,
+                      ),
+                      prefixIcon: const Icon(
+                        Icons.search,
+                        color: Colors.grey,
+                        size: 21,
+                      ),
+                      suffixIcon: _searchController.text.isNotEmpty
+                          ? IconButton(
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() {});
+                              },
+                              icon: const Icon(
+                                Icons.close,
+                                color: Colors.grey,
+                                size: 18,
+                              ),
+                            )
+                          : null,
+                      border: InputBorder.none,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ],

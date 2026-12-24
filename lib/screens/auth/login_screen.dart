@@ -205,6 +205,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 _label('Email'),
                 TextFormField(
                   controller: _email,
+                  style: const TextStyle(fontSize: 12),
                   keyboardType: TextInputType.emailAddress,
                   textInputAction: TextInputAction.next,
                   autofillHints: const [AutofillHints.email],
@@ -215,6 +216,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 _label('Password'),
                 TextFormField(
                   controller: _password,
+                  style: const TextStyle(fontSize: 12),
                   obscureText: _hidePassword,
                   textInputAction: TextInputAction.done,
                   autofillHints: const [AutofillHints.password],

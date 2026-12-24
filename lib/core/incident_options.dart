@@ -39,7 +39,13 @@ class IncidentOptions {
     Option('mh_ruqayyah', 'Mahallah Ruqayyah'),
     Option('mh_uthman_ibn_affan', 'Mahallah Uthman Ibn Affan'),
     Option('mh_zubair_al_awwam', 'Mahallah Zubair Al-Awwam'),
-    Option('other', 'Other (describe in description)'), // delete if not wanted
+    Option('mh_asma', "Mahallah Asma'"),
+    Option('mh_halimatus_saadiah', "Mahallah Halimatus Sa'adiah"),
+    Option('mh_maryam', 'Mahallah Maryam'),
+    Option('mh_nusaibah', 'Mahallah Nusaibah'),
+    Option('mh_safiyyah', 'Mahallah Safiyyah'),
+    Option('mh_salahuddin', 'Mahallah Salahuddin'),
+    Option('mh_sumayyah', 'Mahallah Sumayyah'),
   ];
 
   static const _months = [
