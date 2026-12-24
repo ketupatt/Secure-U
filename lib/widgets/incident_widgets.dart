@@ -74,6 +74,14 @@ class IncidentHeader extends StatelessWidget {
         children: [
           Row(
             children: [
+              IconButton(
+                onPressed: () => Navigator.maybePop(context),
+                icon: const Icon(Icons.arrow_back_rounded),
+                color: AppColors.ink,
+                padding: EdgeInsets.zero,
+                alignment: Alignment.centerLeft,
+                tooltip: 'Back',
+              ),
               const Expanded(
                 child: Text(
                   'Incident\nReporting Form',

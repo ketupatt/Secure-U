@@ -487,59 +487,114 @@ class _IncidentFormScreenState extends State<IncidentFormScreen> {
 
   Widget _stepThree() {
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        PopupMenuButton<_Source>(
-          tooltip: '',
-          color: Colors.white,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-          onSelected: _pick,
-          itemBuilder: (_) => const [
-            PopupMenuItem(value: _Source.library, child: Text('Photo Library')),
-            PopupMenuItem(value: _Source.file, child: Text('Upload File')),
-            PopupMenuItem(value: _Source.audio, child: Text('Upload Audio')),
-            PopupMenuItem(value: _Source.camera, child: Text('Take a Picture')),
-          ],
-          child: const DashedBorder(
-            child: SizedBox(
-              height: 130,
-              width: double.infinity,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.cloud_upload_outlined,
-                    size: 40,
-                    color: AppColors.formTeal,
+        ConstrainedBox(
+          // Stops the box stretching too wide on web or tablet.
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x12000000),
+                      blurRadius: 18,
+                      offset: Offset(0, 6),
+                    ),
+                  ],
+                ),
+                child: PopupMenuButton<_Source>(
+                  tooltip: '',
+                  color: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
                   ),
-                  SizedBox(height: 10),
-                  Text(
-                    'Tap to upload evidence',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                  onSelected: _pick,
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(
+                      value: _Source.library,
+                      child: Text('Photo Library'),
+                    ),
+                    PopupMenuItem(
+                      value: _Source.file,
+                      child: Text('Upload File'),
+                    ),
+                    PopupMenuItem(
+                      value: _Source.audio,
+                      child: Text('Upload Audio'),
+                    ),
+                    PopupMenuItem(
+                      value: _Source.camera,
+                      child: Text('Take a Picture'),
+                    ),
+                  ],
+                  child: DashedBorder(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 32,
+                      ),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: Column(
+                          children: [
+                            CircleAvatar(
+                              radius: 32,
+                              backgroundColor: AppColors.formTeal.withValues(
+                                alpha: 0.10,
+                              ),
+                              child: const Icon(
+                                Icons.cloud_upload_outlined,
+                                size: 32,
+                                color: AppColors.formTeal,
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            const Text(
+                              'Tap to upload evidence',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            const Text(
+                              'Photo, audio, video or PDF (max. 30 MB each)',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: Colors.black54,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
-                  SizedBox(height: 2),
-                  Text(
-                    '(max. 30 MB)',
-                    style: TextStyle(fontSize: 10, color: Colors.black54),
-                  ),
-                ],
+                ),
               ),
-            ),
+              const SizedBox(height: 12),
+              const Text(
+                'Evidence is optional. You can attach up to 5 files.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 11, color: Colors.black54),
+              ),
+              if (_evidence.isNotEmpty) const SizedBox(height: 16),
+              for (var i = 0; i < _evidence.length; i++)
+                _EvidenceTile(
+                  file: _evidence[i],
+                  onRemove: () => setState(() => _evidence.removeAt(i)),
+                ),
+            ],
           ),
         ),
-        const SizedBox(height: 8),
-        const Text(
-          'Evidence is optional. You can attach up to 5 files.',
-          style: TextStyle(fontSize: 11, color: Colors.black54),
-        ),
-        const SizedBox(height: 12),
-        for (var i = 0; i < _evidence.length; i++)
-          _EvidenceTile(
-            file: _evidence[i],
-            onRemove: () => setState(() => _evidence.removeAt(i)),
-          ),
       ],
     );
   }
@@ -642,15 +697,23 @@ class _IncidentFormScreenState extends State<IncidentFormScreen> {
           children: [
             IncidentHeader(step: _step, partTitle: titles[_step]),
             Expanded(
-              child: SingleChildScrollView(
-                // A new key starts each part at the top.
-                key: ValueKey(_step),
-                padding: const EdgeInsets.all(12),
-                child: switch (_step) {
-                  0 => SectionCard(child: _stepOne()),
-                  1 => SectionCard(child: _stepTwo()),
-                  _ => _stepThree(),
-                },
+              child: LayoutBuilder(
+                builder: (context, box) => SingleChildScrollView(
+                  // A new key starts each part at the top.
+                  key: ValueKey(_step),
+                  padding: const EdgeInsets.all(12),
+                  child: switch (_step) {
+                    0 => SectionCard(child: _stepOne()),
+                    1 => SectionCard(child: _stepTwo()),
+                    _ => ConstrainedBox(
+                      // Fill the free space so the upload box sits in the middle.
+                      constraints: BoxConstraints(
+                        minHeight: box.maxHeight - 24,
+                      ),
+                      child: _stepThree(),
+                    ),
+                  },
+                ),
               ),
             ),
             Padding(
