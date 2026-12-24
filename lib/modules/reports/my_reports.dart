@@ -1,6 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/app_routes.dart';
+import '../../core/app_colors.dart';
+import '../sos/sos_screen.dart';
 import '../../core/incident_options.dart';
 import '../../services/incident_service.dart' as incident_service;
 import 'incident_report.dart';
@@ -27,6 +32,8 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
   List<IncidentReport> reports = [];
   bool _isLoading = true;
   String? _loadError;
+  int _unreadNotificationCount = 0;
+  RealtimeChannel? _notificationChannel;
 
   final List<String> statuses = [
     'All',
@@ -41,6 +48,8 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
   void initState() {
     super.initState();
     _loadReports();
+    _loadUnreadNotificationCount();
+    _subscribeToNotificationChanges();
   }
 
   Future<void> _loadReports() async {
@@ -132,8 +141,52 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
 
   @override
   void dispose() {
+    final channel = _notificationChannel;
+    if (channel != null) {
+      unawaited(Supabase.instance.client.removeChannel(channel));
+    }
     _searchController.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadUnreadNotificationCount() async {
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+    if (user == null) return;
+
+    try {
+      final unreadRows = await client
+          .from('Notification')
+          .select('notificationID')
+          .eq('user_id', user.id)
+          .eq('is_read', false);
+
+      if (!mounted) return;
+      setState(() => _unreadNotificationCount = unreadRows.length);
+    } catch (_) {
+      // Keep the last known count if the notification query temporarily fails.
+    }
+  }
+
+  void _subscribeToNotificationChanges() {
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+    if (user == null) return;
+
+    _notificationChannel = client
+        .channel('secureu-reports-notification-badge-${user.id}')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.insert,
+          schema: 'public',
+          table: 'Notification',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'user_id',
+            value: user.id,
+          ),
+          callback: (_) => _loadUnreadNotificationCount(),
+        )
+        .subscribe();
   }
 
   // SEARCH, FILTER AND SORT
@@ -796,19 +849,18 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
     );
   }
 
-  // BOTTOM NAVIGATION
-
+  // BOTTOM NAVIGATION — matches the homepage navigation.
   Widget _buildBottomNavigation() {
     return Container(
-      height: 72,
-      padding: const EdgeInsets.fromLTRB(9, 7, 9, 9),
+      height: 88,
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.dashboardSurface,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.08),
-            blurRadius: 10,
-            offset: const Offset(0, -3),
+            color: AppColors.dashboardPrimaryDark.withValues(alpha: 0.09),
+            blurRadius: 20,
+            offset: const Offset(0, -5),
           ),
         ],
       ),
@@ -817,62 +869,49 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
         alignment: Alignment.topCenter,
         children: [
           Container(
-            height: 55,
+            height: 62,
             decoration: BoxDecoration(
-              color: _gold,
-              borderRadius: BorderRadius.circular(15),
+              color: AppColors.dashboardSurface,
+              borderRadius: BorderRadius.circular(21),
+              border: Border.all(color: AppColors.dashboardBorder),
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
                 _navItem(
-                  Icons.home_rounded,
-                  'Home',
-                  () => Navigator.popUntil(context, (route) => route.isFirst),
-                ),
-                _navItem(Icons.description, 'Reports', () {}, active: true),
-                const SizedBox(width: 55),
-                _navItem(
-                  Icons.notifications_none,
-                  'Alerts',
-                  () => Navigator.pushNamed(context, AppRoutes.notifications),
+                  icon: Icons.home_rounded,
+                  label: 'Home',
+                  onTap: () => Navigator.popUntil(context, (route) => route.isFirst),
                 ),
                 _navItem(
-                  Icons.person_outline,
-                  'Profile',
-                  () => Navigator.pushNamed(context, AppRoutes.profile),
+                  icon: Icons.description_outlined,
+                  label: 'Reports',
+                  active: true,
+                  onTap: () {},
+                ),
+                const SizedBox(width: 62),
+                _navItem(
+                  icon: Icons.notifications_none_rounded,
+                  label: 'Alerts',
+                  active: false,
+                  badgeCount: _unreadNotificationCount,
+                  onTap: () async {
+                    await Navigator.pushNamed(context, AppRoutes.notifications);
+                    if (mounted) await _loadUnreadNotificationCount();
+                  },
+                ),
+                _navItem(
+                  icon: Icons.person_outline_rounded,
+                  label: 'Profile',
+                  onTap: () => Navigator.pushNamed(context, AppRoutes.profile),
                 ),
               ],
             ),
           ),
-
-          // SOS BUTTON
-          // Keep your existing shared SOS implementation
-          // when we integrate the common navigation shell.
           Positioned(
-            top: -12,
-            child: Container(
-              height: 59,
-              width: 59,
-              decoration: BoxDecoration(
-                color: const Color(0xFFB00020),
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.white, width: 3),
-              ),
-              child: const Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.sos, color: Colors.white, size: 26),
-                  Text(
-                    'SOS',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 9,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
-              ),
+            top: -14,
+            child: _HoldToSosButton(
+              onActivated: () => _showSosDialog(context),
             ),
           ),
         ],
@@ -880,30 +919,220 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
     );
   }
 
-  Widget _navItem(
-    IconData icon,
-    String label,
-    VoidCallback onTap, {
+  Widget _navItem({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
     bool active = false,
+    int badgeCount = 0,
   }) {
+    final itemColor = active
+        ? AppColors.dashboardPrimary
+        : AppColors.dashboardMuted;
+
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(13),
       child: SizedBox(
-        width: 55,
-        height: 55,
+        width: 57,
+        height: 60,
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, color: active ? _navy : Colors.white, size: 21),
-            const SizedBox(height: 2),
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Icon(icon, size: 21, color: itemColor),
+                if (badgeCount > 0)
+                  Positioned(
+                    top: -7,
+                    right: -10,
+                    child: _UnreadNotificationBadge(count: badgeCount),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 3),
             Text(
               label,
               style: TextStyle(
-                color: active ? _navy : Colors.white,
                 fontSize: 9,
-                fontWeight: active ? FontWeight.bold : FontWeight.normal,
+                fontWeight: active ? FontWeight.w800 : FontWeight.w500,
+                color: itemColor,
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showSosDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => const SosScreen(),
+    );
+  }
+
+}
+
+
+class _UnreadNotificationBadge extends StatelessWidget {
+  const _UnreadNotificationBadge({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = count > 99 ? '99+' : count.toString();
+    return Container(
+      constraints: const BoxConstraints(minWidth: 17, minHeight: 17),
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: const Color(0xFFE53945),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.white, width: 1.5),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x26000000),
+            blurRadius: 4,
+            offset: Offset(0, 1),
+          ),
+        ],
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 8,
+          fontWeight: FontWeight.w800,
+          height: 1,
+        ),
+      ),
+    );
+  }
+}
+
+// Same four-second press-and-hold SOS control used on the homepage.
+class _HoldToSosButton extends StatefulWidget {
+  const _HoldToSosButton({required this.onActivated});
+
+  final VoidCallback onActivated;
+
+  @override
+  State<_HoldToSosButton> createState() => _HoldToSosButtonState();
+}
+
+class _HoldToSosButtonState extends State<_HoldToSosButton> {
+  Timer? _timer;
+  double progress = 0;
+  bool isHolding = false;
+  static const int holdDuration = 4;
+
+  void _startHolding() {
+    if (isHolding) return;
+
+    setState(() {
+      isHolding = true;
+      progress = 0;
+    });
+
+    int elapsedMilliseconds = 0;
+    _timer = Timer.periodic(const Duration(milliseconds: 50), (timer) {
+      elapsedMilliseconds += 50;
+
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+
+      setState(() {
+        progress = elapsedMilliseconds / (holdDuration * 1000);
+      });
+
+      if (elapsedMilliseconds >= holdDuration * 1000) {
+        timer.cancel();
+        setState(() {
+          progress = 1;
+          isHolding = false;
+        });
+        widget.onActivated();
+      }
+    });
+  }
+
+  void _stopHolding() {
+    if (!isHolding) return;
+    _timer?.cancel();
+    setState(() {
+      isHolding = false;
+      progress = 0;
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      onPointerDown: (_) => _startHolding(),
+      onPointerUp: (_) => _stopHolding(),
+      onPointerCancel: (_) => _stopHolding(),
+      child: Container(
+        height: 65,
+        width: 65,
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFFFF5361), Color(0xFFB00020), Color(0xFF7D0018)],
+          ),
+          shape: BoxShape.circle,
+          border: Border.all(color: Colors.white, width: 4),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF8E001C).withValues(alpha: 0.34),
+              blurRadius: 15,
+              offset: const Offset(0, 7),
+            ),
+            BoxShadow(
+              color: Colors.white.withValues(alpha: 0.35),
+              blurRadius: 2,
+              offset: const Offset(0, -1),
+            ),
+          ],
+        ),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            SizedBox(
+              height: 57,
+              width: 57,
+              child: CircularProgressIndicator(
+                value: progress,
+                strokeWidth: 3,
+                backgroundColor: Colors.white24,
+                valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
+              ),
+            ),
+            const Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.sos, color: Colors.white, size: 27),
+                Text(
+                  'SOS',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 9,
+                  ),
+                ),
+              ],
             ),
           ],
         ),
