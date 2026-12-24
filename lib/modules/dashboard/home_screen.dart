@@ -88,6 +88,8 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   String _studentName = 'Student';
   int _totalCases = 0;
+  int _unreadNotificationCount = 0;
+  RealtimeChannel? _notificationChannel;
   bool _isLoadingDashboard = true;
   String? _dashboardError;
 
@@ -103,10 +105,64 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _refreshDashboard();
+    _subscribeToNotificationChanges();
+  }
+
+  @override
+  void dispose() {
+    final channel = _notificationChannel;
+    if (channel != null) {
+      unawaited(Supabase.instance.client.removeChannel(channel));
+    }
+    super.dispose();
   }
 
   Future<void> _refreshDashboard() async {
-    await Future.wait([_loadDashboardData(), _loadCampusIncidentZones()]);
+    await Future.wait([
+      _loadDashboardData(),
+      _loadCampusIncidentZones(),
+      _loadUnreadNotificationCount(),
+    ]);
+  }
+
+  Future<void> _loadUnreadNotificationCount() async {
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+    if (user == null) return;
+
+    try {
+      final unreadRows = await client
+          .from('Notification')
+          .select('notificationID')
+          .eq('user_id', user.id)
+          .eq('is_read', false);
+
+      if (!mounted) return;
+      setState(() => _unreadNotificationCount = unreadRows.length);
+    } catch (_) {
+      // Keep the last known badge count if the network is temporarily unavailable.
+    }
+  }
+
+  void _subscribeToNotificationChanges() {
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+    if (user == null) return;
+
+    _notificationChannel = client
+        .channel('secureu-home-notification-badge-${user.id}')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.insert,
+          schema: 'public',
+          table: 'Notification',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'user_id',
+            value: user.id,
+          ),
+          callback: (_) => _loadUnreadNotificationCount(),
+        )
+        .subscribe();
   }
 
   /// Loads only the aggregated area-level zone data exposed by a restricted
@@ -1594,8 +1650,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 _navItem(
                   icon: Icons.notifications_none_rounded,
                   label: 'Alerts',
-                  onTap: () =>
-                      Navigator.pushNamed(context, AppRoutes.notifications),
+                  badgeCount: _unreadNotificationCount,
+                  onTap: () async {
+                    await Navigator.pushNamed(context, AppRoutes.notifications);
+                    if (mounted) await _loadUnreadNotificationCount();
+                  },
                 ),
                 _navItem(
                   icon: Icons.person_outline_rounded,
@@ -1619,6 +1678,7 @@ class _HomeScreenState extends State<HomeScreen> {
     required String label,
     required VoidCallback onTap,
     bool active = false,
+    int badgeCount = 0,
   }) {
     final itemColor = active
         ? AppColors.dashboardPrimary
@@ -1633,7 +1693,18 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, size: 21, color: itemColor),
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Icon(icon, size: 21, color: itemColor),
+                if (badgeCount > 0)
+                  Positioned(
+                    top: -7,
+                    right: -10,
+                    child: _UnreadNotificationBadge(count: badgeCount),
+                  ),
+              ],
+            ),
             const SizedBox(height: 3),
             Text(
               label,
@@ -1644,6 +1715,43 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _UnreadNotificationBadge extends StatelessWidget {
+  const _UnreadNotificationBadge({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = count > 99 ? '99+' : count.toString();
+    return Container(
+      constraints: const BoxConstraints(minWidth: 17, minHeight: 17),
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: const Color(0xFFE53945),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.white, width: 1.5),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x26000000),
+            blurRadius: 4,
+            offset: Offset(0, 1),
+          ),
+        ],
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 8,
+          fontWeight: FontWeight.w800,
+          height: 1,
         ),
       ),
     );
