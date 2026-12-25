@@ -1,3 +1,4 @@
+import 'screens/auth/reset_password_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -80,6 +81,7 @@ class SecureUApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: AppRoutes.navigatorKey,
       title: 'SecuredU',
       debugShowCheckedModeBanner: false,
 
@@ -103,7 +105,17 @@ class SecureUApp extends StatelessWidget {
             onTap: () {
               FocusManager.instance.primaryFocus?.unfocus();
             },
-            child: child,
+            // A reset link must show "Set New Password" from any screen.
+            child: ValueListenableBuilder<bool>(
+              valueListenable: AuthService.recovering,
+              builder: (context, recovering, _) => recovering
+                  ? Navigator(
+                      onGenerateRoute: (_) => MaterialPageRoute(
+                        builder: (_) => const ResetPasswordScreen(),
+                      ),
+                    )
+                  : child!,
+            ),
           ),
         );
       },

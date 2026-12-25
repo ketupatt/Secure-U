@@ -88,7 +88,10 @@ class _EditProfileSheetState extends State<EditProfileSheet> {
             email: widget.email,
             password: _current.text,
           );
-          await AuthService.instance.updatePassword(_next.text);
+          await AuthService.instance.updatePassword(
+            _next.text,
+            currentPassword: _current.text,
+          );
           passwordSaved = true;
           _current.clear();
           _next.clear();

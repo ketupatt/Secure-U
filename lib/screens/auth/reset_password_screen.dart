@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
+import '../../core/app_routes.dart';
 import '../../services/auth_service.dart';
 import '../../widgets/auth_text_field.dart';
 
@@ -29,10 +30,26 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _loading = true);
+    // Kept now, because this screen closes before the message is shown.
+    final messenger = ScaffoldMessenger.of(context);
     try {
       await AuthService.instance.updatePassword(_password.text);
       await AuthService.instance.signOut(); // log in fresh with new password
-      if (mounted) showAuthSnack(context, 'Password updated. Please log in.');
+      AuthService.recovering.value = false;
+
+      // Wait until the app's Navigator is back, then open Login.
+      WidgetsBinding.instance
+        ..addPostFrameCallback((_) {
+          AppRoutes.navigatorKey.currentState?.pushNamedAndRemoveUntil(
+            AppRoutes.login,
+            (route) => route.isFirst,
+          );
+        })
+        ..ensureVisualUpdate();
+
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Password updated. Please log in.')),
+      );
     } catch (e) {
       if (mounted) {
         showAuthSnack(context, AuthService.friendlyError(e), error: true);
@@ -49,66 +66,90 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Center(child: SecureULogo(size: 90)),
-                  const SizedBox(height: 24),
-                  const Text(
-                    'Set New Password',
-                    style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
-                  ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Choose a strong password you have not used before.',
-                    style: TextStyle(color: AppColors.mutedText),
-                  ),
-                  const SizedBox(height: 24),
-                  AuthTextField(
-                    controller: _password,
-                    label: 'New Password',
-                    hint: 'At least 8 characters',
-                    icon: Icons.lock_outline,
-                    obscure: true,
-                    textInputAction: TextInputAction.next,
-                    validator: Validators.password,
-                  ),
-                  const SizedBox(height: 14),
-                  AuthTextField(
-                    controller: _confirm,
-                    label: 'Confirm New Password',
-                    hint: 'Re-enter your password',
-                    icon: Icons.lock_reset,
-                    obscure: true,
-                    textInputAction: TextInputAction.done,
-                    onFieldSubmitted: (_) => _save(),
-                    validator: (v) =>
-                        v != _password.text ? 'Passwords do not match' : null,
-                  ),
-                  const SizedBox(height: 24),
-                  ElevatedButton(
-                    onPressed: _loading ? null : _save,
-                    child: _loading
-                        ? const SizedBox(
-                            height: 22,
-                            width: 22,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.4,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Text('Update Password'),
-                  ),
-                  TextButton(
-                    // Leaves the recovery session so the app is not stuck here.
-                    onPressed: _loading
-                        ? null
-                        : () => AuthService.instance.signOut(),
-                    child: const Text('Cancel'),
-                  ),
-                ],
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Center(child: SecureULogo(size: 90)),
+                    const SizedBox(height: 24),
+                    const Text(
+                      'Set New Password',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Choose a strong password you have not used before.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: AppColors.mutedText),
+                    ),
+                    const SizedBox(height: 24),
+                    AuthTextField(
+                      controller: _password,
+                      label: 'New Password',
+                      hint: 'At least 8 characters',
+                      icon: Icons.lock_outline,
+                      obscure: true,
+                      textInputAction: TextInputAction.next,
+                      validator: Validators.password,
+                    ),
+                    const SizedBox(height: 14),
+                    AuthTextField(
+                      controller: _confirm,
+                      label: 'Confirm New Password',
+                      hint: 'Re-enter your password',
+                      icon: Icons.lock_reset,
+                      obscure: true,
+                      textInputAction: TextInputAction.done,
+                      onFieldSubmitted: (_) => _save(),
+                      validator: (v) =>
+                          v != _password.text ? 'Passwords do not match' : null,
+                    ),
+                    const SizedBox(height: 24),
+                    SizedBox(
+                      height: 52,
+                      child: ElevatedButton(
+                        onPressed: _loading ? null : _save,
+                        child: _loading
+                            ? const SizedBox(
+                                height: 22,
+                                width: 22,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.4,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Text('Update Password'),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      height: 52,
+                      child: OutlinedButton(
+                        // Leaves the recovery session so the app is not stuck here.
+                        onPressed: _loading
+                            ? null
+                            : () => AuthService.instance.signOut(),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.dashboardPrimary,
+                          side: const BorderSide(
+                            color: AppColors.dashboardPrimary,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                        ),
+                        child: const Text('Cancel'),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

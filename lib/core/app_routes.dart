@@ -1,4 +1,9 @@
+import 'package:flutter/widgets.dart';
+
 class AppRoutes {
+  /// Lets the password reset screen open a page after it closes.
+  static final navigatorKey = GlobalKey<NavigatorState>();
+
   // Main navigation
   static const String dashboard = '/dashboard';
 

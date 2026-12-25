@@ -8,7 +8,10 @@ class AuthService {
   AuthService._();
   static final AuthService instance = AuthService._();
 
-  static const String redirectUrl = 'io.supabase.secureu://login-callback/';
+  static const String _appLink = 'io.supabase.secureu://login-callback/';
+
+  /// Web returns to the website (Netlify or localhost), phones open the app.
+  static String get redirectUrl => kIsWeb ? Uri.base.origin : _appLink;
 
   SupabaseClient get _client => Supabase.instance.client;
 
@@ -25,12 +28,13 @@ class AuthService {
   /// Call once, right after Supabase.initialize().
   void startListening() {
     _recoverySub ??= _client.auth.onAuthStateChange.listen((state) {
+      debugPrint('AUTH EVENT: ${state.event}');
       if (state.event == AuthChangeEvent.passwordRecovery) {
         recovering.value = true;
       } else if (state.event == AuthChangeEvent.signedOut) {
         recovering.value = false;
       }
-    }, onError: (_) {});
+    }, onError: (e) => debugPrint('AUTH ERROR: $e'));
   }
 
   Future<AuthResponse> signUp({
@@ -101,8 +105,13 @@ class AuthService {
     );
   }
 
-  Future<UserResponse> updatePassword(String newPassword) {
-    return _client.auth.updateUser(UserAttributes(password: newPassword));
+  Future<UserResponse> updatePassword(
+    String newPassword, {
+    String? currentPassword,
+  }) {
+    return _client.auth.updateUser(
+      UserAttributes(password: newPassword, currentPassword: currentPassword),
+    );
   }
 
   /// The trusted copy of the profile (table "profiles", protected by RLS).
