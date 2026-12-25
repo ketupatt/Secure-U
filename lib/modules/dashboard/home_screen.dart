@@ -1,18 +1,20 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../modules/sos/sos_screen.dart';
 import '../../core/app_colors.dart';
 import '../../core/app_routes.dart';
 
-/// Aggregated campus-area incident data shared with the OSEM web dashboard.
-/// These are area centroids and relative concentration levels, not exact
-/// incident coordinates or individual report records.
+/// Aggregated campus-area forecast zones from the existing ARIMA predictions.
+/// These are area centroids and relative risk levels, not exact incident
+/// coordinates or individual report records.
 class CampusIncidentZone {
   final String name;
   final String level;
@@ -66,15 +68,26 @@ class CampusIncidentZone {
     }
   }
 
-  String get concentrationLabel {
+  String get riskLabel {
     switch (level) {
       case 'High':
-        return 'Higher concentration';
+        return 'High predicted risk';
       case 'Medium':
-        return 'Moderate concentration';
+        return 'Moderate predicted risk';
       default:
-        return 'Lower concentration';
+        return 'Low predicted risk';
     }
+  }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'name': name,
+      'level': level,
+      'change': change,
+      'lat': point.latitude,
+      'lng': point.longitude,
+      'generated_at': generatedAt?.toIso8601String(),
+    };
   }
 }
 
@@ -100,6 +113,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // IIUM Gombak campus approximate centre.
   static const LatLng campusLocation = LatLng(3.25307, 101.73636);
+
+  // The mobile map checks Supabase at most once every seven days per device/browser.
+  static const Duration _campusMapRefreshInterval = Duration(days: 7);
+  static const String _campusMapCacheKey = 'secureu_campus_map_zones_v1';
+  static const String _campusMapLastFetchKey =
+      'secureu_campus_map_last_fetch_v1';
 
   @override
   void initState() {
@@ -165,9 +184,25 @@ class _HomeScreenState extends State<HomeScreen> {
         .subscribe();
   }
 
-  /// Loads only the aggregated area-level zone data exposed by a restricted
-  /// Supabase RPC. Individual reports and precise heat points are never read.
-  Future<void> _loadCampusIncidentZones() async {
+  /// Loads the latest aggregated ARIMA forecast zones.
+  /// A local cache limits Supabase refreshes to once every seven days per device.
+  Future<void> _loadCampusIncidentZones({bool forceRefresh = false}) async {
+    final prefs = await SharedPreferences.getInstance();
+    final cachedZones = _readCachedCampusZones(prefs);
+    final lastFetchMillis = prefs.getInt(_campusMapLastFetchKey);
+    final lastFetchAt = lastFetchMillis == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(lastFetchMillis);
+    final cacheIsFresh =
+        cachedZones.isNotEmpty &&
+        lastFetchAt != null &&
+        DateTime.now().difference(lastFetchAt) < _campusMapRefreshInterval;
+
+    if (!forceRefresh && cacheIsFresh) {
+      _applyCampusZones(cachedZones);
+      return;
+    }
+
     if (mounted) {
       setState(() {
         _isLoadingCampusZones = true;
@@ -181,10 +216,10 @@ class _HomeScreenState extends State<HomeScreen> {
       );
 
       if (response is! List) {
-        throw Exception('Unexpected campus map response.');
+        throw Exception('Unexpected campus forecast response.');
       }
 
-      final zones = response
+      var zones = response
           .whereType<Map>()
           .map(
             (row) =>
@@ -193,34 +228,105 @@ class _HomeScreenState extends State<HomeScreen> {
           .whereType<CampusIncidentZone>()
           .toList();
 
+      // The RPC may return more than one saved forecast generation.
+      // Keep only zones belonging to the newest generated forecast.
+      final generatedDates = zones
+          .map((zone) => zone.generatedAt)
+          .whereType<DateTime>()
+          .toList();
+      if (generatedDates.isNotEmpty) {
+        final latestGeneratedAt = generatedDates.reduce(
+          (latest, value) => value.isAfter(latest) ? value : latest,
+        );
+        zones = zones
+            .where(
+              (zone) =>
+                  zone.generatedAt?.isAtSameMomentAs(latestGeneratedAt) ??
+                  false,
+            )
+            .toList();
+      }
+
       zones.sort((a, b) {
         const order = {'High': 0, 'Medium': 1, 'Low': 2};
         final byLevel = (order[a.level] ?? 3).compareTo(order[b.level] ?? 3);
         return byLevel != 0 ? byLevel : a.name.compareTo(b.name);
       });
 
-      if (!mounted) return;
+      if (zones.isEmpty) {
+        throw Exception('No campus forecast zones are currently available.');
+      }
 
-      setState(() {
-        _campusZones = zones;
-        final generatedDates = zones
-            .map((zone) => zone.generatedAt)
-            .whereType<DateTime>()
-            .toList();
-        _campusMapUpdatedAt = generatedDates.isEmpty
-            ? null
-            : generatedDates.first;
-        _isLoadingCampusZones = false;
-        _campusMapError = null;
-      });
+      // Save the successful result so the map can use it for the next seven days.
+      await prefs.setString(
+        _campusMapCacheKey,
+        jsonEncode(zones.map((zone) => zone.toMap()).toList()),
+      );
+      await prefs.setInt(
+        _campusMapLastFetchKey,
+        DateTime.now().millisecondsSinceEpoch,
+      );
+
+      _applyCampusZones(zones);
     } catch (error) {
-      if (!mounted) return;
+      // If the network is unavailable, keep displaying the last saved forecast.
+      if (cachedZones.isNotEmpty) {
+        _applyCampusZones(cachedZones);
+        if (mounted) {
+          setState(() {
+            _campusMapError = 'Showing the previously saved forecast.';
+          });
+        }
+        return;
+      }
 
+      if (!mounted) return;
       setState(() {
         _isLoadingCampusZones = false;
         _campusMapError = error.toString();
       });
     }
+  }
+
+  List<CampusIncidentZone> _readCachedCampusZones(SharedPreferences prefs) {
+    final cachedJson = prefs.getString(_campusMapCacheKey);
+    if (cachedJson == null || cachedJson.isEmpty) return [];
+
+    try {
+      final decoded = jsonDecode(cachedJson);
+      if (decoded is! List) return [];
+
+      return decoded
+          .whereType<Map>()
+          .map(
+            (row) =>
+                CampusIncidentZone.tryFromMap(Map<String, dynamic>.from(row)),
+          )
+          .whereType<CampusIncidentZone>()
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  void _applyCampusZones(List<CampusIncidentZone> zones) {
+    if (!mounted) return;
+
+    final generatedDates = zones
+        .map((zone) => zone.generatedAt)
+        .whereType<DateTime>()
+        .toList();
+
+    setState(() {
+      _campusZones = zones;
+      _campusMapUpdatedAt = generatedDates.isEmpty
+          ? null
+          : generatedDates.reduce(
+              (latest, value) => value.isAfter(latest) ? value : latest,
+            );
+      _isLoadingCampusZones = false;
+      _campusMapError = null;
+    });
   }
 
   /// Loads the signed-in student's profile and their own incident count.
@@ -839,7 +945,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
           _buildSectionHeading(
             'Campus Safety Map',
-            'See reported incident concentration by campus area.',
+            'Powered by ARIMA forecasting to provide insights into potential incident patterns across campus.',
           ),
 
           const SizedBox(height: 12),
@@ -1152,7 +1258,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       SizedBox(width: 7),
                       Text(
-                        'CAMPUS INCIDENT MAP',
+                        'PREDICTED RISK ZONES',
                         style: TextStyle(
                           fontSize: 9,
                           fontWeight: FontWeight.w800,
@@ -1194,10 +1300,10 @@ class _HomeScreenState extends State<HomeScreen> {
                         Expanded(
                           child: Text(
                             _isLoadingCampusZones
-                                ? 'Loading campus incident areas…'
+                                ? 'Loading campus forecast areas…'
                                 : _campusMapError != null
-                                ? 'Incident area data is unavailable. Please try refreshing.'
-                                : 'No aggregated campus-area data is available yet.',
+                                ? 'Campus forecast data is unavailable. Please try refreshing.'
+                                : 'No campus forecast data is available yet.',
                             style: const TextStyle(
                               color: AppColors.dashboardInk,
                               fontSize: 9,
@@ -1258,7 +1364,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       const SizedBox(width: 6),
                       Text(
-                        'Reported patterns · last 90 days',
+                        'Next 30 days · ARIMA forecast',
                         style: const TextStyle(
                           fontSize: 8,
                           fontWeight: FontWeight.w700,
@@ -1297,22 +1403,19 @@ class _HomeScreenState extends State<HomeScreen> {
           spacing: 14,
           runSpacing: 9,
           children: [
-            _buildMapLegendItem(
-              const Color(0xFFD0362C),
-              'Higher concentration',
-            ),
+            _buildMapLegendItem(const Color(0xFFD0362C), 'High predicted risk'),
             _buildMapLegendItem(
               const Color(0xFFE4A52F),
-              'Moderate concentration',
+              'Moderate predicted risk',
             ),
-            _buildMapLegendItem(const Color(0xFF269B72), 'Lower concentration'),
+            _buildMapLegendItem(const Color(0xFF269B72), 'Low predicted risk'),
           ],
         ),
         const SizedBox(height: 9),
         Text(
           _campusMapUpdatedAt == null
-              ? 'Area-level report patterns only. Individual reports and exact student locations are not shown.'
-              : 'Area-level report patterns only. Updated ${_formatCampusMapDate(_campusMapUpdatedAt!)}. Individual reports and exact student locations are not shown.',
+              ? 'Predicted risk levels are shown by campus area.'
+              : 'Forecast generated ${_formatCampusMapDate(_campusMapUpdatedAt!)} · Predicted risk levels are shown by campus area.',
           style: const TextStyle(
             color: AppColors.dashboardMuted,
             fontSize: 9,
@@ -1366,12 +1469,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _showCampusZoneDetails(CampusIncidentZone zone) {
     final trend = zone.change == null
-        ? 'Recent trend is not available.'
+        ? 'A comparative forecast trend is not available for this area.'
         : zone.change! > 0
-        ? 'Reports increased by ${zone.change}% compared with the previous 30-day period.'
+        ? 'Forecasted incident activity is ${zone.change}% higher than the previous 30-day period.'
         : zone.change! < 0
-        ? 'Reports decreased by ${zone.change!.abs()}% compared with the previous 30-day period.'
-        : 'Report activity was unchanged compared with the previous 30-day period.';
+        ? 'Forecasted incident activity is ${zone.change!.abs()}% lower than the previous 30-day period.'
+        : 'Forecasted incident activity is similar to the previous 30-day period.';
 
     showModalBottomSheet<void>(
       context: context,
@@ -1443,7 +1546,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       const SizedBox(width: 7),
                       Text(
-                        zone.concentrationLabel,
+                        zone.riskLabel,
                         style: TextStyle(
                           color: zone.color,
                           fontSize: 11,
@@ -1464,7 +1567,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'This is an aggregated area-level indicator based on reported incidents. It is not a live emergency alert or a measure of an individual person’s safety.',
+                  'Powered by ARIMA forecasting to provide insights into potential incident patterns across campus.',
                   style: TextStyle(
                     color: AppColors.dashboardMuted,
                     fontSize: 10,

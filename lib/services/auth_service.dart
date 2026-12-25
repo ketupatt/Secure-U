@@ -232,8 +232,7 @@ class AuthService {
         return 'Too many attempts. Please wait a moment and try again.';
       }
       if (msg.contains('database error saving new user')) {
-        return 'This email or account type is not allowed. Use your @live.iium.edu.my email for Student/Staff.';
-      }
+        return 'This email or account type is not allowed. Please check your IIUM email and account type.';      }
       return error.message;
     }
     if (error is GoogleSignInException) {
