@@ -4,6 +4,7 @@ import '../../core/app_colors.dart';
 import '../../core/app_routes.dart';
 import '../../services/auth_service.dart';
 import '../../widgets/auth_text_field.dart';
+import 'auth_gate.dart';
 
 class ResetPasswordScreen extends StatefulWidget {
   const ResetPasswordScreen({super.key});
@@ -40,9 +41,10 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
       // Wait until the app's Navigator is back, then open Login.
       WidgetsBinding.instance
         ..addPostFrameCallback((_) {
-          AppRoutes.navigatorKey.currentState?.pushNamedAndRemoveUntil(
-            AppRoutes.login,
-            (route) => route.isFirst,
+          // AuthGate shows Login, then opens the dashboard after sign-in.
+          AppRoutes.navigatorKey.currentState?.pushAndRemoveUntil(
+            MaterialPageRoute(builder: (_) => const AuthGate()),
+            (route) => false,
           );
         })
         ..ensureVisualUpdate();
