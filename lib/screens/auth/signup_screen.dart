@@ -32,10 +32,12 @@ class _SignUpScreenState extends State<SignUpScreen> {
   bool _hidePassword = true;
   bool _loading = false;
 
-  static final RegExp _iiumEmail = RegExp(
-    r'^[\w.+-]+@(live\.)?iium\.edu\.my$',
-    caseSensitive: false,
-  );
+  
+static final RegExp _iiumEmail = RegExp(
+  r'^[\w.+-]+@(?:(?:live|student)\.)?iium\.edu\.my$',
+  caseSensitive: false,
+);
+
 
   StreamSubscription? _authSub;
 
@@ -292,30 +294,44 @@ class _SignUpScreenState extends State<SignUpScreen> {
                         : 'example@live.iium.edu.my')
                   : 'Enter your email',
             ),
-            validator: (v) {
-              if (!isStudent) {
-                final err = Validators.email(v);
-                if (err != null) return err;
-                if (_iiumEmail.hasMatch(v!.trim())) {
-                  return 'IIUM emails must use the Student/Staff tab';
-                }
-                return null;
-              }
-              if (v == null || v.trim().isEmpty) return 'Email is required';
-              if (!_iiumEmail.hasMatch(v.trim())) {
-                return 'Use your IIUM email';
-              }
-              final isLive = v.trim().toLowerCase().endsWith(
-                '@live.iium.edu.my',
-              );
-              if (isStaff && isLive) {
-                return 'Staff must use an @iium.edu.my email';
-              }
-              if (!isStaff && !isLive) {
-                return 'Students must use an @live.iium.edu.my email';
-              }
-              return null;
-            },
+            
+validator: (v) {
+  if (!isStudent) {
+    final err = Validators.email(v);
+    if (err != null) return err;
+
+    if (_iiumEmail.hasMatch(v!.trim())) {
+      return 'IIUM emails must use the Student/Staff tab';
+    }
+
+    return null;
+  }
+
+  if (v == null || v.trim().isEmpty) {
+    return 'Email is required';
+  }
+
+  final email = v.trim().toLowerCase();
+
+  if (!_iiumEmail.hasMatch(email)) {
+    return 'Use your IIUM email';
+  }
+
+  final isStudentDomain =
+      email.endsWith('@live.iium.edu.my') ||
+      email.endsWith('@student.iium.edu.my');
+
+  if (isStaff && isStudentDomain) {
+    return 'Staff must use an @iium.edu.my email';
+  }
+
+  if (!isStaff && !isStudentDomain) {
+    return 'Students must use @live.iium.edu.my or @student.iium.edu.my';
+  }
+
+  return null;
+},
+
           ),
           if (isStudent) ...[
             const SizedBox(height: 18),

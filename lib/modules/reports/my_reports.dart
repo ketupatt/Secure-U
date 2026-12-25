@@ -396,10 +396,35 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
                         ],
                       ),
                     ),
-                    const CircleAvatar(
-                      radius: 24,
-                      backgroundColor: Colors.white,
-                      child: Icon(Icons.shield_outlined, color: _teal),
+
+                    Container(
+                      width: 49,
+                      height: 49,
+                      padding: const EdgeInsets.all(5),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.16),
+                            blurRadius: 14,
+                            offset: const Offset(0, 5),
+                          ),
+                        ],
+                      ),
+                      child: ClipOval(
+                        child: Image.asset(
+                          'assets/images/SecureU_logo.jpg',
+                          fit: BoxFit.contain,
+                          errorBuilder: (context, error, stackTrace) {
+                            return const Icon(
+                              Icons.shield_rounded,
+                              color: _teal,
+                              size: 27,
+                            );
+                          },
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -881,7 +906,8 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
                 _navItem(
                   icon: Icons.home_rounded,
                   label: 'Home',
-                  onTap: () => Navigator.popUntil(context, (route) => route.isFirst),
+                  onTap: () =>
+                      Navigator.popUntil(context, (route) => route.isFirst),
                 ),
                 _navItem(
                   icon: Icons.description_outlined,
@@ -910,9 +936,7 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
           ),
           Positioned(
             top: -14,
-            child: _HoldToSosButton(
-              onActivated: () => _showSosDialog(context),
-            ),
+            child: _HoldToSosButton(onActivated: () => _showSosDialog(context)),
           ),
         ],
       ),
@@ -973,9 +997,7 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
       builder: (dialogContext) => const SosScreen(),
     );
   }
-
 }
-
 
 class _UnreadNotificationBadge extends StatelessWidget {
   const _UnreadNotificationBadge({required this.count});
