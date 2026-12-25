@@ -51,9 +51,10 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   }
 
   void _goToAuth() {
-    Navigator.of(
-      context,
-    ).pushReplacement(MaterialPageRoute(builder: (_) => const AuthGate()));
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const AuthGate()),
+      (route) => false,
+    );
   }
 
   void _next() {
