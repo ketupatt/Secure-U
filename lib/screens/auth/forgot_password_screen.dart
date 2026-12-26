@@ -166,7 +166,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             onFieldSubmitted: (_) => _send(),
             style: const TextStyle(fontSize: 12),
             decoration: InputDecoration(
-              hintText: 'Enter your registered IIUM email',
+              hintText: 'Enter your registered email',
               hintStyle: const TextStyle(color: Colors.black38, fontSize: 11),
               isDense: true,
               filled: true,
