@@ -148,14 +148,14 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         children: [
           const Center(
             child: Text(
-              'Enter your IIUM Email to reset your password',
+              'Enter your Email to reset your password',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
             ),
           ),
           const SizedBox(height: 20),
           const Text(
-            'IIUM Email',
+            'Registered Email',
             style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 8),
@@ -194,7 +194,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           _goldButton('Send Reset Link', _loading ? null : _send),
           const SizedBox(height: 14),
           const Text(
-            'A password reset link will be sent to your IIUM Email address',
+            'A password reset link will be sent to your registered email address',
             style: TextStyle(fontSize: 10.5, color: Colors.black87),
           ),
         ],
