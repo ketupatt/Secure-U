@@ -8,10 +8,11 @@ class AuthService {
   AuthService._();
   static final AuthService instance = AuthService._();
 
-  static const String _appLink = 'io.supabase.secureu://login-callback/';
+  static const String redirectUrl = 'io.supabase.secureu://login-callback/';
 
-  /// Web returns to the website (Netlify or localhost), phones open the app.
-  static String get redirectUrl => kIsWeb ? Uri.base.origin : _appLink;
+  /// Where Google and email links send the user back to.
+  /// Web returns to the website, phones open the app.
+  static String get _returnUrl => kIsWeb ? Uri.base.origin : redirectUrl;
 
   SupabaseClient get _client => Supabase.instance.client;
 
@@ -49,7 +50,7 @@ class AuthService {
     final res = await _client.auth.signUp(
       email: email.trim(),
       password: password,
-      emailRedirectTo: redirectUrl,
+      emailRedirectTo: _returnUrl,
       data: {
         'user_type': userType,
         'full_name': fullName.trim(),
@@ -72,7 +73,7 @@ class AuthService {
     return _client.auth.resend(
       type: OtpType.signup,
       email: email.trim(),
-      emailRedirectTo: redirectUrl,
+      emailRedirectTo: _returnUrl,
     );
   }
 
@@ -101,7 +102,7 @@ class AuthService {
   Future<void> sendPasswordReset(String email) {
     return _client.auth.resetPasswordForEmail(
       email.trim(),
-      redirectTo: redirectUrl,
+      redirectTo: _returnUrl,
     );
   }
 
@@ -201,7 +202,7 @@ class AuthService {
   Future<bool> _signInWithGoogleBrowser() {
     return _client.auth.signInWithOAuth(
       OAuthProvider.google,
-      redirectTo: redirectUrl,
+      redirectTo: _returnUrl,
       // Always show Google's "Choose an account" list.
       queryParams: {'prompt': 'select_account'},
     );
@@ -232,7 +233,8 @@ class AuthService {
         return 'Too many attempts. Please wait a moment and try again.';
       }
       if (msg.contains('database error saving new user')) {
-        return 'This email or account type is not allowed. Please check your IIUM email and account type.';      }
+        return 'This email or account type is not allowed. Use your @live.iium.edu.my email for Student/Staff.';
+      }
       return error.message;
     }
     if (error is GoogleSignInException) {
