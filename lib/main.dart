@@ -100,23 +100,31 @@ class SecureUApp extends StatelessWidget {
               maxScaleFactor: 1.3,
             ),
           ),
-          child: GestureDetector(
-            behavior: HitTestBehavior.translucent,
-            onTap: () {
-              FocusManager.instance.primaryFocus?.unfocus();
-            },
-            // A reset link must show "Set New Password" from any screen.
-            child: ValueListenableBuilder<bool>(
-              valueListenable: AuthService.recovering,
-              builder: (context, recovering, _) => recovering
-                  ? Navigator(
-                      onGenerateRoute: (_) => MaterialPageRoute(
-                        builder: (_) => const ResetPasswordScreen(),
-                      ),
-                    )
-                  : child!,
-            ),
-          ),
+          child: ColoredBox(
+            // NEW
+            color: Colors.white, // NEW
+            child: SafeArea(
+              // NEW
+              top: false, // NEW
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: () {
+                  FocusManager.instance.primaryFocus?.unfocus();
+                },
+                // A reset link must show "Set New Password" from any screen.
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: AuthService.recovering,
+                  builder: (context, recovering, _) => recovering
+                      ? Navigator(
+                          onGenerateRoute: (_) => MaterialPageRoute(
+                            builder: (_) => const ResetPasswordScreen(),
+                          ),
+                        )
+                      : child!,
+                ),
+              ),
+            ), // NEW: closes SafeArea
+          ), // NEW: closes ColoredBox
         );
       },
       routes: {
